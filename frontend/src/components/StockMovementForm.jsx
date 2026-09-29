@@ -9,8 +9,7 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
     productId: '',
     warehouseId: '',
     type: 'IN',
-    quantity: 1,
-    userId: 1 // Placeholder for authenticated user
+    quantity: 1
   });
 
   const [products, setProducts] = useState([]);

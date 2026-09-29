@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
  * Allows uploading Excel/CSV files to bulk import products or stock movements.
  */
 const BulkImporter = ({ onImportComplete }) => {
+  const currentUser = JSON.parse(localStorage.getItem('hims_user') || '{}');
   const [importType, setImportType] = useState('products'); // 'products' or 'movements'
   const [file, setFile] = useState(null);
   const [previewData, setPreviewData] = useState([]);
@@ -56,7 +57,7 @@ const BulkImporter = ({ onImportComplete }) => {
         normalized.type = cleanSku(row[k]).toUpperCase();
       }
       else if (lowerK.includes('user')) {
-        normalized.userId = parseInt(row[k]) || 1;
+        normalized.userId = parseInt(row[k]) || (currentUser.id || null);
       }
     });
 
@@ -72,7 +73,7 @@ const BulkImporter = ({ onImportComplete }) => {
     if (!normalized.type) {
       normalized.type = normalized.quantity > 0 ? 'IN' : '';
     }
-    if (!normalized.userId) normalized.userId = 1;
+    if (!normalized.userId && currentUser.id) normalized.userId = currentUser.id;
 
     return normalized;
   };
@@ -227,7 +228,7 @@ const BulkImporter = ({ onImportComplete }) => {
       filename = 'HIMS_Products_Import_Template.csv';
     } else {
       headersArr = ['Product Name', 'Warehouse Name', 'Type', 'Quantity', 'User ID'];
-      sampleRow = ['Cisco Catalyst 9300', 'Central Hub', 'IN', '25', '1'];
+      sampleRow = ['Cisco Catalyst 9300', 'Central Hub', 'IN', '25', String(currentUser.id || 1)];
       filename = 'HIMS_Movements_Import_Template.csv';
     }
 

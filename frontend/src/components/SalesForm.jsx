@@ -9,8 +9,7 @@ const SalesForm = ({ onTransactionComplete }) => {
     productId: '',
     productName: '',
     warehouseId: '',
-    quantity: 1,
-    userId: 1 // Default user
+    quantity: 1
   });
 
   const [products, setProducts] = useState([]);
@@ -149,7 +148,6 @@ const SalesForm = ({ onTransactionComplete }) => {
       type: 'OUT',
       quantity: finalQuantity,
       isSale: true,
-      userId: formData.userId,
       isCompetitorSourced: isCompetitorSourced ? 1 : 0,
       competitorCostPrice: isCompetitorSourced ? parseFloat(competitorCostPrice) : null,
       competitorSellingPrice: isCompetitorSourced ? parseFloat(competitorSellingPrice) : null,

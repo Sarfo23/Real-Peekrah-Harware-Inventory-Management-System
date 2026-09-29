@@ -131,8 +131,7 @@ function StockTransferForm({ onTransferComplete }) {
       productId: parseInt(productId),
       fromWarehouseId: parseInt(fromWarehouseId),
       toWarehouseId: parseInt(toWarehouseId),
-      quantity: parseInt(finalQuantity),
-      userId: 1 // Placeholder user id
+      quantity: parseInt(finalQuantity)
     };
 
     const selectedProduct = products.find(p => Number(p.id) === Number(productId));

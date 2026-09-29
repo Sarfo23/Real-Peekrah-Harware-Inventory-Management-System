@@ -9,7 +9,8 @@ const handleStockMovement = async (req, res, db) => {
   const { productId, productName, warehouseId, type, quantity, userId } = req.body;
 
   const isCompetitorSourced = req.body.isCompetitorSourced ? 1 : 0;
-  const finalUserId = userId || (req.user ? req.user.id : null);
+  // Prioritize authenticated user from JWT session; fallback to req.body.userId only if unauthenticated
+  const finalUserId = req.user ? req.user.id : (userId ? parseInt(userId) : null);
 
   // Basic validation (allow productName instead of productId if it is competitor-sourced)
   if ((!productId && (!isCompetitorSourced || !productName)) || !warehouseId || !type || !quantity || !finalUserId) {
@@ -179,7 +180,8 @@ const handleStockMovement = async (req, res, db) => {
 
 const handleStockTransfer = async (req, res, db) => {
   const { productId, fromWarehouseId, toWarehouseId, quantity, userId } = req.body;
-  const finalUserId = userId || (req.user ? req.user.id : null);
+  // Prioritize authenticated user from JWT session; fallback to req.body.userId only if unauthenticated
+  const finalUserId = req.user ? req.user.id : (userId ? parseInt(userId) : null);
 
   // Basic validation
   if (!productId || !fromWarehouseId || !toWarehouseId || !quantity || !finalUserId) {
@@ -299,7 +301,8 @@ const bulkStockMovements = async (req, res, db) => {
       const item = movementsList[i];
       const rowNum = i + 1;
       const { productName, name, sku, categoryName, costPrice, sellingPrice, lowStockThreshold, warehouseName, type, quantity, userId } = item;
-      const finalUserId = userId || (req.user ? req.user.id : 1);
+      // Prioritize authenticated user executing the bulk import
+      const finalUserId = req.user ? req.user.id : (parseInt(userId) || 1);
 
       const targetProdName = String(productName || name || '').trim().replace(/\s+/g, ' ');
       if (!targetProdName) {

@@ -263,8 +263,7 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
       productId: editingProduct.id,
       warehouseId: parseInt(quickMovement.warehouseId),
       type: quickMovement.type,
-      quantity: parseInt(finalQuantity) || 0,
-      userId: 1 // Default system user
+      quantity: parseInt(finalQuantity) || 0
     };
 
     try {
