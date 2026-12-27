@@ -1226,8 +1226,8 @@ function App() {
             <div className="dedicated-view-container widescreen">
               <div className="movement-header-row">
                 <div className="movement-header-left">
-                  <h2>Operational Control Center</h2>
-                  <p>Track hardware inventory movements, manage warehouse stock distributions, and register asset masters.</p>
+                  <h2>Warehouse Operations</h2>
+                  <p>Restock or dispatch inventory, transfer between locations, and manage your hardware catalog.</p>
                 </div>
                 {user && user.role !== 'USER' && (
                   <button
@@ -1241,166 +1241,164 @@ function App() {
                 )}
               </div>
 
-              <div className="movement-widescreen-grid">
-                <div className="movement-col-left">
-                  <div className="hardware-panel category-accent full-height-panel">
-                    <div className="panel-heading">
-                      <div className="panel-indicator"></div>
-                      <div>
-                        <h2>Active Hardware Registry Reference</h2>
-                        <p>Visual status of registered asset quantities, unit costs, and warehouses</p>
-                      </div>
-                    </div>
-                    <div className="panel-body">
-                      <ProductInventoryList
-                        key={`registry-${refreshKey}`}
-                        preselectedProductId={preselectedProductId}
-                        onClearPreselected={() => setPreselectedProductId(null)}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="movement-col-right">
-                  <div className="hardware-panel primary-accent operation-tabs-panel">
-                    <div className="operation-tabs-header">
-                      {hasAccess('WAREHOUSE') && (
-                        <button
-                          type="button"
-                          className={`operation-tab-btn ${activeOpTab === 'log' ? 'active' : ''}`}
-                          onClick={() => setActiveOpTab('log')}
-                        >
-                          <Icon name="swap" size={14} /> Log Movement
-                        </button>
-                      )}
-                      {hasAccess('WAREHOUSE') && (
-                        <button
-                          type="button"
-                          className={`operation-tab-btn ${activeOpTab === 'register' ? 'active' : ''}`}
-                          onClick={() => setActiveOpTab('register')}
-                        >
-                          <Icon name="plusBox" size={14} /> Register Asset
-                        </button>
-                      )}
-                      {hasAccess('WAREHOUSE') && (
-                        <button
-                          type="button"
-                          className={`operation-tab-btn ${activeOpTab === 'category' ? 'active' : ''}`}
-                          onClick={() => setActiveOpTab('category')}
-                        >
-                          <Icon name="folder" size={14} /> Categories
-                        </button>
-                      )}
-                      {hasAccess('WAREHOUSE') && (
-                        <button
-                          type="button"
-                          className={`operation-tab-btn ${activeOpTab === 'transfer' ? 'active' : ''}`}
-                          onClick={() => setActiveOpTab('transfer')}
-                        >
-                          <Icon name="truck" size={14} /> Transfer
-                        </button>
-                      )}
-                      {user && user.role !== 'USER' && (
-                        <button
-                          type="button"
-                          className={`operation-tab-btn ${activeOpTab === 'locations' ? 'active' : ''}`}
-                          onClick={() => setActiveOpTab('locations')}
-                        >
-                          <Icon name="building" size={14} /> Facilities
-                        </button>
-                      )}
-                      {user && user.role !== 'USER' && (
-                        <button
-                          type="button"
-                          className={`operation-tab-btn ${activeOpTab === 'bulk' ? 'active' : ''}`}
-                          onClick={() => setActiveOpTab('bulk')}
-                        >
-                          <Icon name="upload" size={14} /> Bulk Import
-                        </button>
-                      )}
-                      {user && user.role === 'SUPER_ADMIN' && (
-                        <button
-                          type="button"
-                          className={`operation-tab-btn ${activeOpTab === 'users' ? 'active' : ''}`}
-                          onClick={() => setActiveOpTab('users')}
-                        >
-                          <Icon name="users" size={14} /> Users
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="panel-body large-padding">
-                      {activeOpTab === 'log' && (
-                        <div className="tab-content-wrapper">
-                          <div className="tab-intro">
-                            <h3>Record Stock Movement</h3>
-                            <p>Record real-time warehouse inbound replenishment (IN) or outbound dispatch (OUT) logs.</p>
-                          </div>
-                          <StockMovementForm
-                            key={`movement-${refreshKey}`}
-                            preselectedProductId={preselectedProductId}
-                            onTransactionComplete={handleTransactionComplete}
-                          />
-                        </div>
-                      )}
-                      {activeOpTab === 'register' && (
-                        <div className="tab-content-wrapper">
-                          <div className="tab-intro">
-                            <h3>Register Asset Master</h3>
-                            <p>Define a new hardware part number (UMO), unit costs, and configure initial location.</p>
-                          </div>
-                          <ProductCreatorForm key={`creator-${refreshKey}`} onProductCreated={handleTransactionComplete} />
-                        </div>
-                      )}
-                      {activeOpTab === 'category' && (
-                        <div className="tab-content-wrapper">
-                          <div className="tab-intro">
-                            <h3>Structural Category Matrix</h3>
-                            <p>Configure hierarchical category tree to segregate hardware assets.</p>
-                          </div>
-                          <CategoryManager onCategoryAdded={handleTransactionComplete} />
-                        </div>
-                      )}
-                      {activeOpTab === 'transfer' && (
-                        <div className="tab-content-wrapper">
-                          <div className="tab-intro">
-                            <h3>Internal Stock Transfer</h3>
-                            <p>Transfer hardware assets directly between warehouses/shops. This logs matching outbound and inbound transactions.</p>
-                          </div>
-                          <StockTransferForm key={`transfer-${refreshKey}`} onTransferComplete={handleTransactionComplete} />
-                        </div>
-                      )}
-                      {activeOpTab === 'locations' && (
-                        <div className="tab-content-wrapper">
-                          <div className="tab-intro">
-                            <h3>Facility Control Center</h3>
-                            <p>Register and manage retail shops (sales) and storage warehouses (replenishment).</p>
-                          </div>
-                          <LocationManager key={`locations-${refreshKey}`} onLocationAdded={handleTransactionComplete} />
-                        </div>
-                      )}
-                      {activeOpTab === 'bulk' && (
-                        <div className="tab-content-wrapper">
-                          <div className="tab-intro">
-                            <h3>Bulk Spreadsheet Import</h3>
-                            <p>Import catalog products or log batch stock movements in bulk using Excel or CSV templates.</p>
-                          </div>
-                          <BulkImporter onImportComplete={handleTransactionComplete} />
-                        </div>
-                      )}
-                      {activeOpTab === 'users' && user && user.role === 'SUPER_ADMIN' && (
-                        <div className="tab-content-wrapper">
-                          <div className="tab-intro">
-                            <h3>User Account Administration</h3>
-                            <p>Manage registered system operators, assign access privileges, and edit security roles.</p>
-                          </div>
-                          <UserAdmin />
-                        </div>
-                      )}
-                    </div>
-                  </div>
+              {/* Persistent Operation Tabs Strip */}
+              <div className="hardware-panel rpk-op-tabs-strip">
+                <div className="operation-tabs-header">
+                  {hasAccess('WAREHOUSE') && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'log' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('log')}
+                    >
+                      <Icon name="swap" size={14} /> Log Movement
+                    </button>
+                  )}
+                  {hasAccess('WAREHOUSE') && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'register' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('register')}
+                    >
+                      <Icon name="plusBox" size={14} /> Register Asset
+                    </button>
+                  )}
+                  {hasAccess('WAREHOUSE') && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'category' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('category')}
+                    >
+                      <Icon name="folder" size={14} /> Categories
+                    </button>
+                  )}
+                  {hasAccess('WAREHOUSE') && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'transfer' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('transfer')}
+                    >
+                      <Icon name="truck" size={14} /> Transfer
+                    </button>
+                  )}
+                  {user && user.role !== 'USER' && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'locations' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('locations')}
+                    >
+                      <Icon name="building" size={14} /> Facilities
+                    </button>
+                  )}
+                  {user && user.role !== 'USER' && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'bulk' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('bulk')}
+                    >
+                      <Icon name="upload" size={14} /> Bulk Import
+                    </button>
+                  )}
+                  {user && user.role === 'SUPER_ADMIN' && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'users' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('users')}
+                    >
+                      <Icon name="users" size={14} /> Users
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {activeOpTab === 'log' ? (
+                <StockMovementForm
+                  key={`movement-${refreshKey}`}
+                  preselectedProductId={preselectedProductId}
+                  onTransactionComplete={handleTransactionComplete}
+                />
+              ) : (
+                <div className="movement-widescreen-grid">
+                  <div className="movement-col-left">
+                    <div className="hardware-panel category-accent full-height-panel">
+                      <div className="panel-heading">
+                        <div className="panel-indicator"></div>
+                        <div>
+                          <h2>Active Hardware Registry Reference</h2>
+                          <p>Visual status of registered asset quantities, unit costs, and warehouses</p>
+                        </div>
+                      </div>
+                      <div className="panel-body">
+                        <ProductInventoryList
+                          key={`registry-${refreshKey}`}
+                          preselectedProductId={preselectedProductId}
+                          onClearPreselected={() => setPreselectedProductId(null)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="movement-col-right">
+                    <div className="hardware-panel primary-accent operation-tabs-panel">
+                      <div className="panel-body large-padding">
+                        {activeOpTab === 'register' && (
+                          <div className="tab-content-wrapper">
+                            <div className="tab-intro">
+                              <h3>Register Asset Master</h3>
+                              <p>Define a new hardware part number (UMO), unit costs, and configure initial location.</p>
+                            </div>
+                            <ProductCreatorForm key={`creator-${refreshKey}`} onProductCreated={handleTransactionComplete} />
+                          </div>
+                        )}
+                        {activeOpTab === 'category' && (
+                          <div className="tab-content-wrapper">
+                            <div className="tab-intro">
+                              <h3>Structural Category Matrix</h3>
+                              <p>Configure hierarchical category tree to segregate hardware assets.</p>
+                            </div>
+                            <CategoryManager onCategoryAdded={handleTransactionComplete} />
+                          </div>
+                        )}
+                        {activeOpTab === 'transfer' && (
+                          <div className="tab-content-wrapper">
+                            <div className="tab-intro">
+                              <h3>Internal Stock Transfer</h3>
+                              <p>Transfer hardware assets directly between warehouses/shops. This logs matching outbound and inbound transactions.</p>
+                            </div>
+                            <StockTransferForm key={`transfer-${refreshKey}`} onTransferComplete={handleTransactionComplete} />
+                          </div>
+                        )}
+                        {activeOpTab === 'locations' && (
+                          <div className="tab-content-wrapper">
+                            <div className="tab-intro">
+                              <h3>Facility Control Center</h3>
+                              <p>Register and manage retail shops (sales) and storage warehouses (replenishment).</p>
+                            </div>
+                            <LocationManager key={`locations-${refreshKey}`} onLocationAdded={handleTransactionComplete} />
+                          </div>
+                        )}
+                        {activeOpTab === 'bulk' && (
+                          <div className="tab-content-wrapper">
+                            <div className="tab-intro">
+                              <h3>Bulk Spreadsheet Import</h3>
+                              <p>Import catalog products or log batch stock movements in bulk using Excel or CSV templates.</p>
+                            </div>
+                            <BulkImporter onImportComplete={handleTransactionComplete} />
+                          </div>
+                        )}
+                        {activeOpTab === 'users' && user && user.role === 'SUPER_ADMIN' && (
+                          <div className="tab-content-wrapper">
+                            <div className="tab-intro">
+                              <h3>User Account Administration</h3>
+                              <p>Manage registered system operators, assign access privileges, and edit security roles.</p>
+                            </div>
+                            <UserAdmin />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="view-footer-info">
                 <p>Transactions recorded here are logged to the Immutable Transaction Ledger and impact real-time Closing Stock calculations.</p>
@@ -2419,6 +2417,14 @@ function App() {
           flex-direction: column;
           height: 100%;
           min-width: 0;
+        }
+
+        .rpk-op-tabs-strip {
+          border-radius: 12px;
+        }
+
+        .rpk-op-tabs-strip .operation-tabs-header {
+          border-bottom: none;
         }
 
         .operation-tabs-header {
