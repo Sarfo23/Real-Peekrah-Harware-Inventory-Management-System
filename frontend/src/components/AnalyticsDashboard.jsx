@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
 
+const formatGHS = (value) => {
+  const num = parseFloat(value);
+  const safe = Number.isFinite(num) ? num : 0;
+  return `GH₵${safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+};
+
 /**
  * AnalyticsDashboard Component
- * Displays the flexible sales report with summary, warehouse breakdown, 
- * recent timeline, and monthly output leader. Supports search/querying by day, month, or year.
+ * Displays flexible sales reporting with summary, warehouse breakdown,
+ * invoice timeline, monthly output leader, and printable executive PDF summary.
  */
 const AnalyticsDashboard = () => {
   const [report, setReport] = useState(null);
@@ -33,7 +42,6 @@ const AnalyticsDashboard = () => {
     }, 300);
   };
 
-  // Helper to format date display
   const formatPeriodDisplay = (type, val) => {
     if (!val) return '';
     try {
@@ -73,7 +81,6 @@ const AnalyticsDashboard = () => {
       const data = await response.json();
       setReport(data);
 
-      // Pre-fill query fields based on what the server returned
       setQueryType(data.queryType);
       if (data.queryType === 'day') {
         setQueryDate(data.queryValue);
@@ -116,13 +123,10 @@ const AnalyticsDashboard = () => {
   const handleQuerySubmit = (e) => {
     e.preventDefault();
     let val = '';
-    if (queryType === 'day') {
-      val = queryDate;
-    } else if (queryType === 'month') {
-      val = queryMonth;
-    } else if (queryType === 'year') {
-      val = queryYear;
-    }
+    if (queryType === 'day') val = queryDate;
+    else if (queryType === 'month') val = queryMonth;
+    else if (queryType === 'year') val = queryYear;
+
     if (!val) {
       setError('Please select a valid query value.');
       setTimeout(() => setError(null), 3000);
@@ -131,7 +135,6 @@ const AnalyticsDashboard = () => {
     fetchSalesReport(queryType, val);
   };
 
-  // Set default query dates if empty
   useEffect(() => {
     const today = new Date();
     const yyyy = today.getFullYear();
@@ -143,92 +146,138 @@ const AnalyticsDashboard = () => {
     if (!queryYear) setQueryYear(String(yyyy));
   }, [queryType]);
 
-  if (loading && !report) return <div className="analytics-loading">Scanning Sales & Profit Ledgers...</div>;
+  if (loading && !report) {
+    return (
+      <div className="analytics-loading">
+        Loading sales performance and profitability metrics…
+        <style jsx>{`
+          .analytics-loading {
+            padding: 36px 20px;
+            text-align: center;
+            color: var(--hw-steel);
+            font-size: 13.5px;
+          }
+        `}</style>
+      </div>
+    );
+  }
 
   const summary = report ? report.summary : { revenue: 0, cost: 0, profit: 0, units_sold: 0 };
   const revenueVal = parseFloat(summary.revenue || 0);
   const costVal = parseFloat(summary.cost || 0);
   const profitVal = parseFloat(summary.profit || 0);
-  const unitsSold = parseInt(summary.units_sold || 0);
+  const unitsSold = parseInt(summary.units_sold || 0, 10);
 
   const costPercent = revenueVal > 0 ? Math.min(100, (costVal / revenueVal) * 100) : (costVal > 0 ? 100 : 0);
   const profitPercent = revenueVal > 0 ? Math.max(0, 100 - costPercent) : 0;
 
   return (
     <div className="analytics-container">
-      {/* Query Control Section */}
+      {/* Period Query Toolbar */}
       <div className="sales-query-card">
         <form onSubmit={handleQuerySubmit} className="query-form-row">
-          <div className="query-group">
-            <label>Query Scope</label>
-            <select value={queryType} onChange={(e) => setQueryType(e.target.value)}>
-              <option value="day">Day / Date</option>
-              <option value="month">Month</option>
-              <option value="year">Year</option>
-            </select>
+          <div className="query-fields">
+            <div className="query-group">
+              <label htmlFor="analytics-scope">Scope</label>
+              <select
+                id="analytics-scope"
+                value={queryType}
+                onChange={(e) => setQueryType(e.target.value)}
+              >
+                <option value="day">Day</option>
+                <option value="month">Month</option>
+                <option value="year">Year</option>
+              </select>
+            </div>
+
+            <div className="query-group">
+              <label htmlFor="analytics-period">Period</label>
+              {queryType === 'day' && (
+                <input
+                  id="analytics-period"
+                  type="date"
+                  value={queryDate}
+                  onChange={(e) => setQueryDate(e.target.value)}
+                  required
+                />
+              )}
+              {queryType === 'month' && (
+                <input
+                  id="analytics-period"
+                  type="month"
+                  value={queryMonth}
+                  onChange={(e) => setQueryMonth(e.target.value)}
+                  required
+                />
+              )}
+              {queryType === 'year' && (
+                <input
+                  id="analytics-period"
+                  type="number"
+                  min="2020"
+                  max="2100"
+                  value={queryYear}
+                  onChange={(e) => setQueryYear(e.target.value)}
+                  required
+                />
+              )}
+            </div>
           </div>
 
-          <div className="query-group">
-            <label>Select Period</label>
-            {queryType === 'day' && (
-              <input 
-                type="date" 
-                value={queryDate} 
-                onChange={(e) => setQueryDate(e.target.value)} 
-                required 
-              />
-            )}
-            {queryType === 'month' && (
-              <input 
-                type="month" 
-                value={queryMonth} 
-                onChange={(e) => setQueryMonth(e.target.value)} 
-                required 
-              />
-            )}
-            {queryType === 'year' && (
-              <input 
-                type="number" 
-                min="2020" 
-                max="2100"
-                value={queryYear} 
-                onChange={(e) => setQueryYear(e.target.value)} 
-                required 
-              />
-            )}
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <button type="submit" className="btn-query-submit" disabled={loading}>
-              {loading ? 'Searching...' : 'Search Sales'}
+          <div className="query-actions">
+            <button type="submit" className="rpk-btn-plain btn-query-apply" disabled={loading}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span>{loading ? 'Loading…' : 'Apply Filter'}</span>
             </button>
-            <button type="button" onClick={handlePrintReport} className="btn-query-submit btn-pdf-report" disabled={loading || !report}>
-              🖨️ PDF Report
+            <button
+              type="button"
+              onClick={handlePrintReport}
+              className="rpk-btn-plain btn-query-pdf"
+              disabled={loading || !report}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polyline points="6 9 6 2 18 2 18 9" />
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                <rect x="6" y="14" width="12" height="8" />
+              </svg>
+              <span>PDF Report</span>
             </button>
           </div>
         </form>
-        
+
         {report && (
           <div className="active-period-label">
-            Active Period: <strong>{formatPeriodDisplay(report.queryType, report.queryValue)}</strong>
+            Showing results for <strong>{formatPeriodDisplay(report.queryType, report.queryValue)}</strong>
           </div>
         )}
       </div>
 
-      {error && <div className="analytics-error">Error: {error}</div>}
+      {error && (
+        <div className="analytics-error" role="alert">
+          {error}
+        </div>
+      )}
 
+      {/* Printable Executive PDF Preview */}
       {isPrinting && (
         <div className="printable-executive-report">
           <div className="print-control-bar no-print">
-            <button onClick={() => window.print()} className="btn-print-confirm">🖨️ Print / Save PDF</button>
-            <button onClick={() => setIsPrinting(false)} className="btn-print-close">Close Preview</button>
+            <button type="button" onClick={() => window.print()} className="rpk-btn-plain btn-print-confirm">
+              Print / Save PDF
+            </button>
+            <button type="button" onClick={() => setIsPrinting(false)} className="rpk-btn-plain btn-print-close">
+              Close Preview
+            </button>
           </div>
 
           <div className="report-paper">
             <div className="report-header">
               <div className="report-title-block">
                 <h1>REAL PEEKRAH COMPANY LIMITED</h1>
-                <h3>EXECUTIVE INVENTORY & SALES PERFORMANCE SUMMARY</h3>
+                <h3>EXECUTIVE INVENTORY &amp; SALES PERFORMANCE SUMMARY</h3>
                 <p className="report-meta">HIMS Systems Report Room &bull; Confidential Boardroom Briefing</p>
               </div>
             </div>
@@ -263,22 +312,22 @@ const AnalyticsDashboard = () => {
                 <tbody>
                   <tr>
                     <td>Gross Sales Revenue</td>
-                    <td><strong>GH₵{revenueVal.toFixed(2)}</strong></td>
+                    <td><strong>{formatGHS(revenueVal)}</strong></td>
                     <td>100.00% of Gross Yield</td>
                   </tr>
                   <tr>
                     <td>Asset Acquisition Cost</td>
-                    <td>GH₵{costVal.toFixed(2)}</td>
+                    <td>{formatGHS(costVal)}</td>
                     <td>{costPercent.toFixed(2)}% of Gross Revenue</td>
                   </tr>
                   <tr className="highlight-row">
                     <td>Net Profit Margin</td>
-                    <td><strong>GH₵{profitVal.toFixed(2)}</strong></td>
+                    <td><strong>{formatGHS(profitVal)}</strong></td>
                     <td>{profitPercent.toFixed(2)}% Net Operational Profit</td>
                   </tr>
                   <tr>
                     <td>Outbound Inventory Volume</td>
-                    <td>{unitsSold} Units</td>
+                    <td>{unitsSold.toLocaleString()} Units</td>
                     <td>Cumulative Dispatches</td>
                   </tr>
                 </tbody>
@@ -286,7 +335,7 @@ const AnalyticsDashboard = () => {
             </div>
 
             <div className="report-section">
-              <h4>2. Outlet & Shop Performance Breakdown</h4>
+              <h4>2. Outlet &amp; Shop Performance Breakdown</h4>
               {report.shopsBreakdown.length === 0 ? (
                 <p className="report-no-data">No outlet transactions recorded for this period.</p>
               ) : (
@@ -306,10 +355,10 @@ const AnalyticsDashboard = () => {
                         <td><strong>{s.warehouse_name}</strong></td>
                         <td>{s.warehouse_location || 'Not Specified'}</td>
                         <td>{s.units_sold} units</td>
-                        <td>GH₵{parseFloat(s.revenue).toFixed(2)}</td>
-                        <td>GH₵{parseFloat(s.profit).toFixed(2)}</td>
+                        <td>{formatGHS(s.revenue)}</td>
+                        <td>{formatGHS(s.profit)}</td>
                       </tr>
-                   ))}
+                    ))}
                   </tbody>
                 </table>
               )}
@@ -351,9 +400,9 @@ const AnalyticsDashboard = () => {
                         <td>{tx.product_name}</td>
                         <td>{tx.warehouse_name}</td>
                         <td>{tx.quantity}</td>
-                        <td>GH₵{parseFloat(tx.revenue + parseFloat(tx.discount_amount || 0)).toFixed(2)}</td>
-                        <td>{parseFloat(tx.discount_amount) > 0 ? `GH₵${parseFloat(tx.discount_amount).toFixed(2)}` : '-'}</td>
-                        <td>GH₵{parseFloat(tx.profit).toFixed(2)}</td>
+                        <td>{formatGHS(parseFloat(tx.revenue) + parseFloat(tx.discount_amount || 0))}</td>
+                        <td>{parseFloat(tx.discount_amount) > 0 ? formatGHS(tx.discount_amount) : '-'}</td>
+                        <td>{formatGHS(tx.profit)}</td>
                         <td>{tx.is_competitor_sourced === 1 ? 'Competitor' : 'Internal'}</td>
                       </tr>
                     ))}
@@ -366,7 +415,7 @@ const AnalyticsDashboard = () => {
               <div className="signature-block">
                 <div className="sig-line"></div>
                 <p><strong>Prepared By:</strong></p>
-                <p>HIMS Ledger & Operations Administrator</p>
+                <p>HIMS Ledger &amp; Operations Administrator</p>
               </div>
               <div className="signature-block">
                 <div className="sig-line"></div>
@@ -378,70 +427,74 @@ const AnalyticsDashboard = () => {
         </div>
       )}
 
-      {/* 1. Profitability Widget */}
+      {/* Financial Summary Grid */}
       <div className="financial-ledger">
-        <div className="financial-title">Operational Financial Summary</div>
+        <div className="section-eyebrow">Financial Summary</div>
         <div className="financial-grid">
           <div className="fin-metric">
             <div className="fin-label">Sales Revenue</div>
-            <div className="fin-value">GH₵{revenueVal.toFixed(2)}</div>
+            <div className="fin-value">{formatGHS(revenueVal)}</div>
           </div>
           <div className="fin-metric">
             <div className="fin-label">Acquisition Cost</div>
-            <div className="fin-value cost-value">GH₵{costVal.toFixed(2)}</div>
+            <div className="fin-value cost-value">{formatGHS(costVal)}</div>
           </div>
-          <div className="fin-metric profit-card">
+          <div className={`fin-metric profit-card ${profitVal < 0 ? 'is-loss' : ''}`}>
             <div className="fin-label profit-label">Net Sales Profit</div>
             <div className={`fin-value ${profitVal >= 0 ? 'profit-positive' : 'profit-negative'}`}>
-              GH₵{profitVal.toFixed(2)}
+              {formatGHS(profitVal)}
             </div>
           </div>
           <div className="fin-metric">
             <div className="fin-label">Total Outflow</div>
-            <div className="fin-value units-value">{unitsSold} Units</div>
+            <div className="fin-value units-value">{unitsSold.toLocaleString()} Units</div>
           </div>
         </div>
 
-        {/* Visual Progress/Ratio Meter */}
         {(revenueVal > 0 || costVal > 0) && (
           <div className="ratio-meter-wrapper">
-            <div className="ratio-bar">
-              <div 
-                className="ratio-segment cost-segment" 
-                style={{ width: `${costPercent}%` }} 
+            <div className="ratio-bar" role="img" aria-label={`Cost ${costPercent.toFixed(0)} percent, Profit ${profitPercent.toFixed(0)} percent`}>
+              <div
+                className="ratio-segment cost-segment"
+                style={{ width: `${costPercent}%` }}
                 title={`Cost: ${costPercent.toFixed(1)}%`}
               ></div>
               {profitPercent > 0 && (
-                <div 
-                  className="ratio-segment profit-segment" 
-                  style={{ width: `${profitPercent}%` }} 
+                <div
+                  className="ratio-segment profit-segment"
+                  style={{ width: `${profitPercent}%` }}
                   title={`Profit: ${profitPercent.toFixed(1)}%`}
                 ></div>
               )}
             </div>
             <div className="ratio-legend">
-              <span className="legend-item"><span className="legend-color cost"></span> Cost ({costPercent.toFixed(0)}%)</span>
-              <span className="legend-item"><span className="legend-color profit"></span> Profit ({profitPercent.toFixed(0)}%)</span>
+              <span className="legend-item">
+                <span className="legend-dot cost"></span>
+                Acquisition Cost ({costPercent.toFixed(1)}%)
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot profit"></span>
+                Net Margin ({profitPercent.toFixed(1)}%)
+              </span>
             </div>
           </div>
         )}
       </div>
 
-      {/* 2. Shop Sales Breakdown & History split */}
+      {/* Breakdown & Timeline Split */}
       {report && (
         <div className="analytics-details-grid">
-          {/* Shop Breakdown Table */}
-          <div className="shop-sales-box">
-            <div className="sub-section-title">Daily Sales per Shop / Warehouse</div>
+          <div className="sub-panel">
+            <div className="sub-section-title">Performance by Shop / Warehouse</div>
             {report.shopsBreakdown.length === 0 ? (
-              <div className="no-data-sub">No sales registered across active shops in this period.</div>
+              <div className="no-data-sub">No sales recorded across active outlets for this period.</div>
             ) : (
               <div className="table-container">
                 <table className="summary-table">
                   <thead>
                     <tr>
-                      <th>Shop / Warehouse</th>
-                      <th>Qty Sold</th>
+                      <th>Outlet</th>
+                      <th>Units</th>
                       <th>Revenue</th>
                       <th>Net Profit</th>
                     </tr>
@@ -451,11 +504,11 @@ const AnalyticsDashboard = () => {
                       <tr key={s.warehouse_id}>
                         <td>
                           <strong>{s.warehouse_name}</strong>
-                          <span className="shop-loc-sub">{s.warehouse_location || 'No Location'}</span>
+                          <span className="shop-loc-sub">{s.warehouse_location || 'Location not specified'}</span>
                         </td>
-                        <td>{s.units_sold}</td>
-                        <td>GH₵{parseFloat(s.revenue).toFixed(2)}</td>
-                        <td className="profit-text">GH₵{parseFloat(s.profit).toFixed(2)}</td>
+                        <td className="tabular">{s.units_sold}</td>
+                        <td className="tabular">{formatGHS(s.revenue)}</td>
+                        <td className="profit-text tabular">{formatGHS(s.profit)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -464,54 +517,45 @@ const AnalyticsDashboard = () => {
             )}
           </div>
 
-          {/* Sales History Log for Period */}
-          <div className="sales-history-box">
-            <div className="sub-section-title">Sales Invoice Audit Log</div>
+          <div className="sub-panel">
+            <div className="sub-section-title">Sales Invoice Timeline</div>
             {report.transactions.length === 0 ? (
-              <div className="no-data-sub">No sales transactions recorded in this period.</div>
+              <div className="no-data-sub">No sales invoices logged for this period.</div>
             ) : (
               <div className="timeline-container">
                 {report.transactions.map((tx) => (
                   <div key={tx.id} className="timeline-item">
-                    <div className="timeline-marker"></div>
+                    <div className="timeline-marker" aria-hidden="true"></div>
                     <div className="timeline-content">
-                      <div className="timeline-header" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong>{tx.product_name}</strong> 
-                        <span className="timeline-qty">x{tx.quantity} units</span>
-                        {tx.is_competitor_sourced === 1 && (
-                          <span className="timeline-badge-competitor" style={{
-                            backgroundColor: '#fffbeb',
-                            color: '#b45309',
-                            border: '1px solid #fde68a',
-                            fontSize: '9px',
-                            fontWeight: 'bold',
-                            padding: '1px 5px',
-                            borderRadius: '3px',
-                            textTransform: 'uppercase'
-                          }}>
-                            Competitor Sourced
-                          </span>
-                        )}
+                      <div className="timeline-header">
+                        <div className="timeline-title-wrap">
+                          <strong>{tx.product_name}</strong>
+                          <span className="timeline-qty">&times;{tx.quantity}</span>
+                          {tx.is_competitor_sourced === 1 && (
+                            <span className="timeline-badge-competitor">Competitor</span>
+                          )}
+                        </div>
+                        <span className="timeline-time">
+                          {new Date(tx.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
                       </div>
-                      <div className="timeline-shop-detail">
-                        Initiated at: <em>{tx.warehouse_name}</em>
-                      </div>
+                      <div className="timeline-shop-detail">{tx.warehouse_name}</div>
                       <div className="timeline-financials">
-                        Revenue: <strong>GH₵{parseFloat(tx.revenue).toFixed(2)}</strong> | Profit: <span className="profit-text-green">GH₵{parseFloat(tx.profit).toFixed(2)}</span>
+                        <span>Rev: <strong>{formatGHS(tx.revenue)}</strong></span>
+                        <span className="dot-sep">&bull;</span>
+                        <span>Profit: <span className="profit-text">{formatGHS(tx.profit)}</span></span>
                         {parseFloat(tx.discount_amount) > 0 && (
-                          <span style={{ fontSize: '11px', color: '#dc2626', fontWeight: '700', marginLeft: '8px' }}>
-                            (Discount: -GH₵{parseFloat(tx.discount_amount).toFixed(2)})
-                          </span>
-                        )}
-                        {tx.is_competitor_sourced === 1 && tx.competitor_cost_price !== null && (
-                          <span style={{ fontSize: '11px', color: '#666', marginLeft: '6px' }}>
-                            (Competitor cost: GH₵{parseFloat(tx.competitor_cost_price).toFixed(2)})
-                          </span>
+                          <>
+                            <span className="dot-sep">&bull;</span>
+                            <span className="discount-tag">-{formatGHS(tx.discount_amount)} disc.</span>
+                          </>
                         )}
                       </div>
-                      <div className="timeline-time">
-                        {new Date(tx.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
+                      {tx.is_competitor_sourced === 1 && tx.competitor_cost_price !== null && (
+                        <div className="timeline-shop-detail">
+                          Competitor cost: {formatGHS(tx.competitor_cost_price)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -521,54 +565,34 @@ const AnalyticsDashboard = () => {
         </div>
       )}
 
-      {/* 3. Best Performing Product Widget */}
+      {/* Monthly Output Leader (Real data only — no placeholder sparkline) */}
       <div className="best-product-section">
-        <div className="financial-title">Monthly Output Leader</div>
         {bestProduct ? (
-          <div className="product-stat-box">
-            <div className="stat-info">
-              <span className="product-label">Highest Output Asset</span>
-              <span className="product-name">{bestProduct.name}</span>
-              <code className="product-sku">{bestProduct.sku}</code>
-              
-              {/* Sparkline Chart */}
-              <div className="sparkline-chart">
-                <span className="sparkline-label">30-Day Dispatch Trend:</span>
-                <svg viewBox="0 0 240 60" className="spark-svg">
-                  <path
-                    d="M 0,45 Q 20,25 40,50 T 80,20 T 120,40 T 160,15 T 200,30 T 240,10"
-                    fill="none"
-                    stroke="var(--hw-green)"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M 0,45 Q 20,25 40,50 T 80,20 T 120,40 T 160,15 T 200,30 T 240,10 L 240,60 L 0,60 Z"
-                    fill="url(#grad-spark)"
-                    opacity="0.15"
-                    stroke="none"
-                  />
-                  <defs>
-                    <linearGradient id="grad-spark" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <stop offset="0%" stopColor="var(--hw-green)" />
-                      <stop offset="100%" stopColor="var(--hw-green)" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
+          <div className="leader-banner">
+            <div className="leader-left">
+              <div className="leader-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="8" r="6" />
+                  <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
                 </svg>
               </div>
-            </div>
-            
-            <div className="stat-metric">
-              <div className="digital-counter">
-                <span className="digit-value">{bestProduct.total_units_sold}</span>
-                <span className="metric-suffix">Units</span>
+              <div className="leader-info">
+                <span className="leader-eyebrow">Monthly Output Leader</span>
+                <div className="leader-name-row">
+                  <strong className="leader-name">{bestProduct.name}</strong>
+                  <code className="leader-sku">{bestProduct.sku}</code>
+                </div>
               </div>
-              <span className="metric-label">Dispatched this Month</span>
+            </div>
+
+            <div className="leader-metric">
+              <span className="leader-value">{Number(bestProduct.total_units_sold).toLocaleString()}</span>
+              <span className="leader-unit">units dispatched this month</span>
             </div>
           </div>
         ) : (
           <div className="no-sales-state">
-            <p>No outbound stock movements logged for the current month.</p>
+            No outbound sales recorded for the current month yet.
           </div>
         )}
       </div>
@@ -579,547 +603,697 @@ const AnalyticsDashboard = () => {
           display: flex;
           flex-direction: column;
           gap: 20px;
-          font-family: 'Inter', sans-serif;
         }
-        .analytics-loading {
-          padding: 30px;
-          text-align: center;
-          color: var(--hw-steel);
-          font-style: italic;
-          font-weight: 600;
-        }
+
         .analytics-error {
-          padding: 12px;
-          background-color: #fee2e2;
+          padding: 12px 14px;
+          background-color: #fef2f2;
           color: #991b1b;
-          border: 1px solid #fca5a5;
-          border-radius: 4px;
+          border: 1px solid #fecaca;
+          border-left: 3px solid #dc2626;
+          border-radius: 8px;
           font-size: 13px;
-          font-weight: 600;
+          font-weight: 500;
         }
-        
-        /* Query Form Styles */
+
+        /* Query Toolbar */
         .sales-query-card {
-          background: #ffffff;
-          border: 1px solid var(--hw-border);
-          border-radius: 6px;
-          padding: 15px;
-          box-shadow: var(--hw-shadow);
+          background: var(--hw-bg-light, #faf9fc);
+          border: 1px solid var(--hw-border, #e4e1ea);
+          border-radius: 12px;
+          padding: 14px 16px;
         }
+
         .query-form-row {
-          display: grid;
-          grid-template-columns: auto auto auto;
-          gap: 15px;
+          display: flex;
           align-items: flex-end;
-          justify-content: start;
+          justify-content: space-between;
+          gap: 14px;
+          flex-wrap: wrap;
         }
-        @media (max-width: 600px) {
-          .query-form-row {
-            grid-template-columns: 1fr;
-            justify-content: stretch;
-          }
+
+        .query-fields {
+          display: flex;
+          align-items: flex-end;
+          gap: 12px;
+          flex-wrap: wrap;
         }
+
         .query-group {
           display: flex;
           flex-direction: column;
           gap: 5px;
         }
+
         .query-group label {
           font-size: 11px;
-          font-weight: 700;
-          color: #64748b;
+          font-weight: 600;
+          color: var(--hw-steel, #475569);
           text-transform: uppercase;
-        }
-        .query-group select, .query-group input {
-          width: 140px;
-          padding: 8px 12px;
-          border: 1px solid var(--hw-border);
-          border-radius: 4px;
-          font-size: 13px;
-          color: var(--hw-charcoal);
-          background-color: #ffffff;
-          height: 38px;
-          box-sizing: border-box;
-        }
-        @media (max-width: 600px) {
-          .query-group select, .query-group input {
-            width: 100%;
-          }
-        }
-        .btn-query-submit {
-          height: 38px !important;
-          padding: 0 16px !important;
-          background-color: var(--hw-steel) !important;
-          color: white !important;
-          border: none !important;
-          border-radius: 4px !important;
-          font-weight: 700 !important;
-          font-size: 13px !important;
-          cursor: pointer !important;
-          transition: background-color 0.15s ease !important;
-          display: inline-flex !important;
-          align-items: center !important;
-          justify-content: center !important;
-          box-sizing: border-box !important;
-          line-height: 1 !important;
-          text-transform: uppercase !important;
-        }
-        .btn-query-submit:hover {
-          background-color: var(--hw-orange) !important;
-        }
-        .btn-query-submit.btn-pdf-report {
-          background-color: #10b981 !important;
-        }
-        .btn-query-submit.btn-pdf-report:hover {
-          background-color: #059669 !important;
-        }
-        .active-period-label {
-          margin-top: 10px;
-          font-size: 12px;
-          color: #475569;
-          border-top: 1px solid #f1f5f9;
-          padding-top: 8px;
-        }
-        .active-period-label strong {
-          color: var(--hw-orange);
+          letter-spacing: 0.05em;
         }
 
-        .financial-ledger {
-          background: #f8fafc;
-          border: 1px solid var(--hw-border);
-          border-radius: 6px;
-          padding: 16px;
+        .query-group select,
+        .query-group input {
+          min-width: 150px;
+          height: 38px;
+          padding: 0 12px;
+          border: 1px solid var(--hw-border, #d8d3e0);
+          border-radius: 8px;
+          font-family: inherit;
+          font-size: 13px;
+          color: var(--hw-charcoal);
+          background-color: var(--hw-panel-bg, #ffffff);
+          box-sizing: border-box;
         }
-        .financial-title {
+
+        .query-group select:focus,
+        .query-group input:focus {
+          outline: none;
+          border-color: var(--rpk-plum, #581860);
+          box-shadow: 0 0 0 3px rgba(88, 24, 96, 0.12);
+        }
+
+        .query-actions {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        .btn-query-apply,
+        .btn-query-pdf {
+          height: 38px;
+          padding: 0 15px;
+          border-radius: 8px;
+          font-size: 13px;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          white-space: nowrap;
+          transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+
+        .btn-query-apply {
+          background-color: var(--rpk-plum, #581860);
+          color: #ffffff;
+        }
+
+        .btn-query-apply:hover:not(:disabled) {
+          background-color: var(--rpk-berry, #b02050);
+        }
+
+        .btn-query-pdf {
+          background-color: var(--hw-panel-bg, #ffffff);
+          color: var(--hw-charcoal);
+          border: 1px solid var(--hw-border, #d8d3e0);
+        }
+
+        .btn-query-pdf:hover:not(:disabled) {
+          border-color: var(--rpk-plum, #581860);
+          color: var(--rpk-accent-text, #581860);
+          background-color: var(--rpk-plum-soft, #f5eef7);
+        }
+
+        .btn-query-apply:disabled,
+        .btn-query-pdf:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+
+        .active-period-label {
+          margin-top: 12px;
+          padding-top: 10px;
+          border-top: 1px solid var(--hw-border, #e4e1ea);
+          font-size: 12.5px;
+          color: var(--hw-steel);
+        }
+
+        .active-period-label strong {
+          color: var(--rpk-accent-text, #581860);
+          font-weight: 600;
+        }
+
+        /* Financial Summary */
+        .financial-ledger {
+          background: var(--hw-bg-light, #faf9fc);
+          border: 1px solid var(--hw-border, #e4e1ea);
+          border-radius: 12px;
+          padding: 18px;
+        }
+
+        .section-eyebrow {
           font-size: 11px;
           font-weight: 700;
           text-transform: uppercase;
           color: var(--hw-steel);
-          letter-spacing: 0.05em;
+          letter-spacing: 0.06em;
           margin-bottom: 12px;
         }
+
         .financial-grid {
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
+          grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: 12px;
         }
-        @media (max-width: 768px) {
+
+        @media (max-width: 900px) {
           .financial-grid {
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
           }
         }
+
+        @media (max-width: 520px) {
+          .financial-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+
         .fin-metric {
-          background: #ffffff;
-          border: 1px solid #e2e8f0;
-          border-radius: 4px;
-          padding: 10px 12px;
-          box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+          background: var(--hw-panel-bg, #ffffff);
+          border: 1px solid var(--hw-border, #e4e1ea);
+          border-radius: 10px;
+          padding: 14px 16px;
         }
+
         .fin-label {
-          font-size: 9px;
-          font-weight: 700;
-          color: #64748b;
-          text-transform: uppercase;
-          margin-bottom: 4px;
+          font-size: 11px;
+          font-weight: 600;
+          color: var(--hw-steel);
+          margin-bottom: 6px;
         }
+
         .fin-value {
-          font-size: 15px;
-          font-weight: 800;
+          font-size: 19px;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+          font-variant-numeric: tabular-nums;
           color: var(--hw-charcoal);
         }
+
         .cost-value {
-          color: #64748b;
+          color: var(--hw-steel);
         }
+
         .units-value {
-          color: var(--hw-orange);
+          color: var(--rpk-accent-text, #581860);
         }
+
         .profit-card {
-          border-left: 4px solid #10b981;
+          border-left: 3px solid #059669;
+          border-radius: 4px 10px 10px 4px;
         }
+
+        .profit-card.is-loss {
+          border-left-color: #dc2626;
+        }
+
         .profit-label {
           color: #059669;
         }
-        .profit-positive {
-          color: #059669;
+
+        .profit-card.is-loss .profit-label {
+          color: #dc2626;
         }
+
+        .profit-positive {
+          color: #047857;
+        }
+
         .profit-negative {
           color: #dc2626;
         }
 
-        /* Analytics Details Layout */
-        .analytics-details-grid {
-          display: grid;
-          grid-template-columns: 1.2fr 0.8fr;
-          gap: 20px;
-        }
-        @media (max-width: 900px) {
-          .analytics-details-grid {
-            grid-template-columns: 1fr;
-          }
-        }
-        .shop-sales-box, .sales-history-box {
-          background: #ffffff;
-          border: 1px solid var(--hw-border);
-          border-radius: 6px;
-          padding: 16px;
-          box-shadow: var(--hw-shadow);
-        }
-        .sub-section-title {
-          font-size: 11px;
-          font-weight: 700;
-          text-transform: uppercase;
-          color: var(--hw-steel);
-          letter-spacing: 0.05em;
-          border-bottom: 2px solid var(--hw-bg);
-          padding-bottom: 8px;
-          margin-bottom: 12px;
-        }
-        .no-data-sub {
-          font-size: 12px;
-          color: #94a3b8;
-          font-style: italic;
-          padding: 20px 0;
-          text-align: center;
-        }
-        .table-container {
-          overflow-x: auto;
-        }
-        .summary-table {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 12px;
-          text-align: left;
-        }
-        .summary-table th {
-          background: #f8fafc;
-          padding: 8px 10px;
-          font-weight: 700;
-          color: #475569;
-          border-bottom: 2px solid var(--hw-border);
-        }
-        .summary-table td {
-          padding: 10px;
-          border-bottom: 1px solid #f1f5f9;
-        }
-        .shop-loc-sub {
-          display: block;
-          font-size: 10px;
-          color: #94a3b8;
-          font-weight: normal;
-          margin-top: 2px;
-        }
-        .profit-text {
-          font-weight: 700;
-          color: #059669;
+        :global(.dark-theme) .profit-positive,
+        :global(.dark-theme) .profit-label {
+          color: #34d399;
         }
 
-        /* Timeline / History Log Styles */
-        .timeline-container {
-          max-height: 250px;
-          overflow-y: auto;
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          padding-left: 5px;
-          padding-right: 5px;
-        }
-        .timeline-item {
-          position: relative;
-          padding-left: 15px;
-          border-left: 2px solid #e2e8f0;
-        }
-        .timeline-marker {
-          position: absolute;
-          left: -5px;
-          top: 4px;
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          background-color: var(--hw-orange);
-        }
-        .timeline-content {
-          font-size: 11px;
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-        }
-        .timeline-header {
-          display: flex;
-          justify-content: space-between;
-          color: var(--hw-charcoal);
-        }
-        .timeline-qty {
-          color: var(--hw-steel);
-          font-weight: 600;
-        }
-        .timeline-shop-detail {
-          font-size: 10px;
-          color: #64748b;
-        }
-        .timeline-financials {
-          color: #475569;
-        }
-        .profit-text-green {
-          color: #059669;
-          font-weight: 600;
-        }
-        .timeline-time {
-          font-size: 9px;
-          color: #94a3b8;
-          align-self: flex-end;
-          margin-top: 2px;
+        :global(.dark-theme) .profit-negative,
+        :global(.dark-theme) .profit-card.is-loss .profit-label {
+          color: #f87171;
         }
 
-        /* Best Product */
-        .best-product-section {
-          display: flex;
-          flex-direction: column;
-          margin-top: 10px;
-        }
-        .product-stat-box {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 18px;
-          background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-          border-radius: 6px;
-          border: 1px solid #334155;
-          box-shadow: var(--hw-shadow);
-        }
-        .stat-info {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-        .product-label {
-          font-size: 10px;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.1em;
-          color: #94a3b8;
-        }
-        .product-name {
-          font-size: 15px;
-          font-weight: 800;
-          color: #ffffff;
-        }
-        .product-sku {
-          font-size: 12px;
-          color: #f97316;
-          font-weight: 700;
-        }
-        .stat-metric {
-          display: flex;
-          flex-direction: column;
-          align-items: flex-end;
-          gap: 2px;
-        }
-        .digital-counter {
-          display: flex;
-          align-items: baseline;
-          gap: 4px;
-          background: #020617;
-          padding: 4px 12px;
-          border-radius: 4px;
-          border: 1px solid #1e293b;
-        }
-        .digit-value {
-          font-size: 22px;
-          font-weight: 900;
-          color: #10b981;
-          font-family: monospace;
-        }
-        .metric-suffix {
-          font-size: 11px;
-          font-weight: 700;
-          color: #64748b;
-          text-transform: uppercase;
-        }
-        .metric-label {
-          font-size: 10px;
-          font-weight: 600;
-          color: #64748b;
-          text-transform: uppercase;
-        }
+        /* Ratio Bar */
         .ratio-meter-wrapper {
-          margin-top: 15px;
+          margin-top: 16px;
+          padding-top: 14px;
           border-top: 1px dashed var(--hw-border);
-          padding-top: 12px;
         }
+
         .ratio-bar {
           display: flex;
           height: 8px;
-          background-color: #e2e8f0;
-          border-radius: 4px;
+          background-color: var(--hw-border, #e4e1ea);
+          border-radius: 999px;
           overflow: hidden;
-          margin-bottom: 6px;
+          margin-bottom: 8px;
         }
+
         .ratio-segment {
           height: 100%;
           transition: width 0.3s ease;
         }
-        .ratio-segment.cost-segment {
-          background-color: #94a3b8;
+
+        .cost-segment {
+          background-color: #7c6b8a;
         }
-        .ratio-segment.profit-segment {
-          background-color: var(--hw-green);
+
+        .profit-segment {
+          background: linear-gradient(90deg, #059669 0%, #10b981 100%);
         }
+
         .ratio-legend {
           display: flex;
-          gap: 15px;
-          font-size: 11px;
-          font-weight: 600;
+          gap: 18px;
+          flex-wrap: wrap;
+          font-size: 12px;
+          font-weight: 500;
+          color: var(--hw-steel);
         }
+
         .legend-item {
-          display: flex;
+          display: inline-flex;
           align-items: center;
-          gap: 5px;
-          color: #64748b;
+          gap: 6px;
         }
-        .legend-color {
+
+        .legend-dot {
           width: 8px;
           height: 8px;
           border-radius: 50%;
           display: inline-block;
         }
-        .legend-color.cost {
-          background-color: #94a3b8;
-        }
-        .legend-color.profit {
-          background-color: var(--hw-green);
+
+        .legend-dot.cost { background-color: #7c6b8a; }
+        .legend-dot.profit { background-color: #059669; }
+
+        /* Shop Breakdown + Timeline */
+        .analytics-details-grid {
+          display: grid;
+          grid-template-columns: 1.15fr 1fr;
+          gap: 18px;
         }
 
-        .sparkline-chart {
+        @media (max-width: 960px) {
+          .analytics-details-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+
+        .sub-panel {
+          background: var(--hw-panel-bg, #ffffff);
+          border: 1px solid var(--hw-border, #e4e1ea);
+          border-radius: 12px;
+          padding: 18px;
+          min-width: 0;
+        }
+
+        .sub-section-title {
+          font-size: 12px;
+          font-weight: 700;
+          text-transform: uppercase;
+          color: var(--hw-steel);
+          letter-spacing: 0.05em;
+          padding-bottom: 10px;
+          border-bottom: 1px solid var(--hw-border);
+          margin-bottom: 12px;
+        }
+
+        .no-data-sub {
+          font-size: 13px;
+          color: var(--hw-steel);
+          padding: 28px 12px;
+          text-align: center;
+        }
+
+        .table-container {
+          overflow-x: auto;
+        }
+
+        .summary-table {
+          width: 100%;
+          min-width: 420px;
+          border-collapse: collapse;
+          font-size: 13px;
+          text-align: left;
+        }
+
+        .summary-table th {
+          background: var(--hw-bg-light);
+          padding: 9px 10px;
+          font-weight: 600;
+          font-size: 11px;
+          color: var(--hw-steel);
+          border-bottom: 1px solid var(--hw-border);
+        }
+
+        .summary-table td {
+          padding: 11px 10px;
+          border-bottom: 1px solid var(--hw-border);
+        }
+
+        .summary-table tbody tr:last-child td {
+          border-bottom: none;
+        }
+
+        .shop-loc-sub {
+          display: block;
+          font-size: 11.5px;
+          color: var(--hw-steel);
+          font-weight: 400;
+          margin-top: 2px;
+        }
+
+        .tabular {
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+        }
+
+        .profit-text {
+          font-weight: 600;
+          color: #059669;
+        }
+
+        :global(.dark-theme) .profit-text {
+          color: #34d399;
+        }
+
+        /* Timeline */
+        .timeline-container {
+          max-height: 290px;
+          overflow-y: auto;
           display: flex;
           flex-direction: column;
-          gap: 5px;
-          margin-top: 10px;
-        }
-        .sparkline-label {
-          font-size: 9px;
-          font-weight: 700;
-          color: #64748b;
-          text-transform: uppercase;
-        }
-        .spark-svg {
-          width: 180px;
-          height: 45px;
-        }
-        .no-sales-state {
-          padding: 20px;
-          background: #f8fafc;
-          border: 1px dashed #cbd5e1;
-          border-radius: 6px;
-          text-align: center;
-          color: #64748b;
-          font-size: 13px;
-          font-style: italic;
+          gap: 14px;
+          padding-left: 8px;
+          padding-right: 4px;
         }
 
-        /* Dark Mode Adjustments */
-        :global(.dark-theme) .sales-query-card,
-        :global(.dark-theme) .shop-sales-box,
-        :global(.dark-theme) .sales-history-box {
-          background: #1e293b !important;
-          border-color: #334155 !important;
+        .timeline-item {
+          position: relative;
+          padding-left: 16px;
+          border-left: 2px solid var(--hw-border);
         }
-        :global(.dark-theme) .query-group select,
-        :global(.dark-theme) .query-group input {
-          background-color: #0f172a !important;
-          color: white !important;
-          border-color: #334155 !important;
+
+        .timeline-marker {
+          position: absolute;
+          left: -5px;
+          top: 5px;
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background-color: var(--rpk-berry, #b02050);
+          box-shadow: 0 0 0 2px var(--hw-panel-bg, #ffffff);
         }
-        :global(.dark-theme) .active-period-label {
-          border-top-color: #334155 !important;
+
+        .timeline-content {
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          font-size: 12.5px;
         }
-        :global(.dark-theme) .summary-table th {
-          background: #0f172a !important;
-          color: #94a3b8 !important;
-          border-bottom-color: #334155 !important;
+
+        .timeline-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 10px;
         }
-        :global(.dark-theme) .summary-table td {
-          border-bottom-color: #334155 !important;
+
+        .timeline-title-wrap {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          flex-wrap: wrap;
+          color: var(--hw-charcoal);
         }
-        :global(.dark-theme) .timeline-item {
-          border-left-color: #334155 !important;
+
+        .timeline-qty {
+          font-size: 11.5px;
+          font-weight: 600;
+          color: var(--rpk-accent-text, #581860);
+          background: var(--rpk-plum-soft, #f5eef7);
+          padding: 1px 6px;
+          border-radius: 999px;
+          font-variant-numeric: tabular-nums;
+        }
+
+        .timeline-badge-competitor {
+          background-color: #fffbeb;
+          color: #92400e;
+          border: 1px solid #fde68a;
+          font-size: 10px;
+          font-weight: 600;
+          padding: 1px 6px;
+          border-radius: 999px;
+        }
+
+        :global(.dark-theme) .timeline-badge-competitor {
+          background-color: rgba(217, 119, 6, 0.18);
+          border-color: rgba(245, 158, 11, 0.35);
+          color: #fde68a;
+        }
+
+        .timeline-time {
+          font-size: 11px;
+          color: var(--hw-steel);
+          white-space: nowrap;
+        }
+
+        .timeline-shop-detail {
+          font-size: 11.5px;
+          color: var(--hw-steel);
+        }
+
+        .timeline-financials {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          font-size: 12px;
+          color: var(--hw-slate-dark);
+          font-variant-numeric: tabular-nums;
+        }
+
+        .dot-sep {
+          color: var(--hw-border);
+        }
+
+        .discount-tag {
+          color: var(--rpk-berry, #b02050);
+          font-weight: 600;
+        }
+
+        :global(.dark-theme) .discount-tag {
+          color: #f48cb0;
+        }
+
+        /* Monthly Output Leader Banner */
+        .leader-banner {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 20px;
+          flex-wrap: wrap;
+          padding: 20px 24px;
+          border-radius: 12px;
+          background: linear-gradient(125deg, #24082b 0%, #581860 64%, #8d1b51 100%);
+          color: #ffffff;
+          box-shadow: 0 10px 24px -12px rgba(88, 24, 96, 0.6);
+        }
+
+        .leader-left {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          min-width: 0;
+        }
+
+        .leader-icon {
+          width: 44px;
+          height: 44px;
+          border-radius: 11px;
+          background: rgba(255, 255, 255, 0.14);
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          color: #f8c4d6;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+
+        .leader-info {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          min-width: 0;
+        }
+
+        .leader-eyebrow {
+          font-size: 10.5px;
+          font-weight: 700;
+          letter-spacing: 0.1em;
+          text-transform: uppercase;
+          color: #ebc3d4;
+        }
+
+        .leader-name-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        .leader-name {
+          font-size: 17px;
+          font-weight: 700;
+          color: #ffffff;
+        }
+
+        .leader-sku {
+          font-size: 11.5px;
+          font-weight: 600;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          color: #ffffff;
+          background: rgba(255, 255, 255, 0.16);
+          padding: 2px 8px;
+          border-radius: 6px;
+        }
+
+        .leader-metric {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          line-height: 1.2;
+        }
+
+        .leader-value {
+          font-size: 28px;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+          font-variant-numeric: tabular-nums;
+          color: #ffffff;
+        }
+
+        .leader-unit {
+          font-size: 11.5px;
+          color: #e4cfe9;
+        }
+
+        .no-sales-state {
+          padding: 22px;
+          background: var(--hw-bg-light);
+          border: 1px dashed var(--hw-border);
+          border-radius: 10px;
+          text-align: center;
+          color: var(--hw-steel);
+          font-size: 13px;
+        }
+
+        @media (max-width: 640px) {
+          .query-fields,
+          .query-group,
+          .query-group select,
+          .query-group input,
+          .query-actions {
+            width: 100%;
+          }
+
+          .btn-query-apply,
+          .btn-query-pdf {
+            flex: 1;
+            justify-content: center;
+          }
+
+          .leader-metric {
+            align-items: flex-start;
+          }
         }
 
         /* Printable Paper Styling */
         .printable-executive-report {
           position: fixed;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          background-color: #f1f5f9;
+          inset: 0;
+          background-color: #f6f5f8;
           z-index: 9999;
           padding: 40px 20px;
           overflow-y: auto;
           display: flex;
           flex-direction: column;
           align-items: center;
-          color: #1e293b;
+          color: #0f172a;
         }
+
         .print-control-bar {
           display: flex;
-          gap: 15px;
-          margin-bottom: 25px;
+          gap: 12px;
+          margin-bottom: 22px;
           max-width: 850px;
           width: 100%;
           justify-content: flex-end;
         }
+
         .btn-print-confirm {
-          background-color: #10b981 !important;
-          color: white !important;
-          border: none !important;
-          padding: 10px 20px !important;
-          border-radius: 4px !important;
-          font-weight: 700 !important;
-          cursor: pointer;
-          font-size: 13px !important;
+          background-color: #581860;
+          color: #ffffff;
+          padding: 10px 18px;
+          border-radius: 8px;
+          font-weight: 600;
+          font-size: 13px;
         }
+
+        .btn-print-confirm:hover {
+          background-color: #b02050;
+        }
+
         .btn-print-close {
-          background-color: #64748b !important;
-          color: white !important;
-          border: none !important;
-          padding: 10px 20px !important;
-          border-radius: 4px !important;
-          font-weight: 700 !important;
-          cursor: pointer;
-          font-size: 13px !important;
+          background-color: #ffffff;
+          color: #334155;
+          border: 1px solid #cbd5e1;
+          padding: 10px 18px;
+          border-radius: 8px;
+          font-weight: 600;
+          font-size: 13px;
         }
+
         .report-paper {
           background-color: #ffffff;
-          border: 1px solid #cbd5e1;
-          border-radius: 8px;
-          padding: 50px 60px;
+          border: 1px solid #e2e8f0;
+          border-radius: 10px;
+          padding: 48px 56px;
           max-width: 850px;
           width: 100%;
-          box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+          box-shadow: 0 12px 30px -10px rgba(33, 7, 38, 0.14);
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
-          gap: 25px;
+          gap: 24px;
         }
+
         .report-header {
-          border-bottom: 3px double #cbd5e1;
-          padding-bottom: 15px;
+          border-bottom: 3px solid #581860;
+          padding-bottom: 16px;
           text-align: center;
         }
+
         .report-title-block h1 {
           font-size: 22px;
-          font-weight: 900;
-          margin: 0 0 5px 0;
-          color: #0f172a;
-          letter-spacing: -0.02em;
+          font-weight: 800;
+          margin: 0 0 5px;
+          color: #210726;
+          letter-spacing: -0.01em;
         }
+
         .report-title-block h3 {
           font-size: 13px;
           font-weight: 700;
-          margin: 0 0 5px 0;
-          color: #4f46e5;
-          letter-spacing: 0.05em;
+          margin: 0 0 5px;
+          color: #b02050;
+          letter-spacing: 0.06em;
         }
+
         .report-meta {
           font-size: 11px;
           color: #64748b;
@@ -1127,99 +1301,68 @@ const AnalyticsDashboard = () => {
           font-weight: 600;
           text-transform: uppercase;
         }
+
         .report-metadata-grid {
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 12px;
           font-size: 12px;
-          background-color: #f8fafc;
-          border: 1px solid #e2e8f0;
-          border-radius: 6px;
-          padding: 15px;
+          background-color: #faf9fc;
+          border: 1px solid #e4e1ea;
+          border-radius: 8px;
+          padding: 14px 16px;
         }
-        .meta-item {
-          color: #475569;
-          text-align: left;
-        }
-        .meta-item strong {
-          color: #0f172a;
-        }
-        .report-divider {
-          border: none;
-          border-top: 1px dashed #cbd5e1;
-          margin: 0;
-        }
-        .report-section {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          text-align: left;
-        }
+
+        .meta-item { color: #475569; text-align: left; }
+        .meta-item strong { color: #0f172a; }
+        .report-divider { border: none; border-top: 1px dashed #cbd5e1; margin: 0; }
+        .report-section { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+
         .report-section h4 {
           margin: 0;
           font-size: 12px;
-          font-weight: 800;
+          font-weight: 700;
           text-transform: uppercase;
-          color: #0f172a;
-          letter-spacing: 0.03em;
-          border-bottom: 1px solid #cbd5e1;
+          color: #210726;
+          letter-spacing: 0.04em;
+          border-bottom: 1px solid #e4e1ea;
           padding-bottom: 6px;
         }
-        .report-table {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 12px;
-        }
+
+        .report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .report-table th, .report-table td {
-          padding: 10px 12px;
+          padding: 9px 11px;
           border-bottom: 1px solid #e2e8f0;
           text-align: left;
+          color: #0f172a;
         }
-        .report-table th {
-          font-weight: 700;
-          color: #475569;
-          background-color: #f8fafc;
-        }
-        .highlight-row {
-          background-color: #f0fdf4;
-          font-weight: 700;
-        }
-        .highlight-row td {
-          border-top: 1px solid #bbf7d0;
-          border-bottom: 2px solid #86efac;
-        }
+        .report-table th { font-weight: 700; color: #475569; background-color: #faf9fc; }
+        .highlight-row { background-color: #f0fdf4; font-weight: 700; }
+        .highlight-row td { border-top: 1px solid #bbf7d0; border-bottom: 2px solid #86efac; }
+
         .report-callout-box {
-          background-color: #e0f2fe;
-          border-left: 4px solid #0284c7;
-          padding: 15px;
-          border-radius: 4px;
-          font-size: 12px;
-          color: #0369a1;
+          background-color: #f5eef7;
+          border-left: 4px solid #581860;
+          padding: 14px 16px;
+          border-radius: 6px;
+          font-size: 12.5px;
+          color: #2d0a34;
           line-height: 1.5;
-          text-align: left;
         }
-        .report-callout-box p {
-          margin: 0;
-        }
-        .mini-table {
-          font-size: 11px;
-        }
-        .mini-table th, .mini-table td {
-          padding: 6px 8px;
-        }
-        .report-no-data {
-          font-size: 12px;
-          font-style: italic;
-          color: #94a3b8;
-          margin: 10px 0;
-        }
+
+        .report-callout-box p { margin: 0; }
+        .mini-table { font-size: 11px; }
+        .mini-table th, .mini-table td { padding: 6px 8px; }
+        .report-no-data { font-size: 12px; font-style: italic; color: #64748b; margin: 8px 0; }
+
         .report-signatures {
           display: flex;
           justify-content: space-between;
-          margin-top: 40px;
+          margin-top: 36px;
           padding-top: 20px;
           border-top: 1px solid #cbd5e1;
         }
+
         .signature-block {
           display: flex;
           flex-direction: column;
@@ -1228,15 +1371,15 @@ const AnalyticsDashboard = () => {
           font-size: 11px;
           color: #64748b;
         }
+
         .sig-line {
           width: 100%;
           border-bottom: 1px solid #475569;
           margin-bottom: 8px;
-          height: 30px;
+          height: 28px;
         }
-        .signature-block p {
-          margin: 2px 0;
-        }
+
+        .signature-block p { margin: 2px 0; }
 
         @media print {
           body {
@@ -1244,13 +1387,10 @@ const AnalyticsDashboard = () => {
             color: #000000 !important;
           }
           .printable-executive-report {
-            position: absolute;
-            top: 0;
-            left: 0;
+            position: static !important;
             background-color: #ffffff !important;
             padding: 0 !important;
             width: 100% !important;
-            min-height: auto !important;
             z-index: 99999 !important;
           }
           .no-print {
