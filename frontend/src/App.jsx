@@ -1316,6 +1316,11 @@ function App() {
                   preselectedProductId={preselectedProductId}
                   onTransactionComplete={handleTransactionComplete}
                 />
+              ) : activeOpTab === 'register' ? (
+                <ProductCreatorForm
+                  key={`creator-${refreshKey}`}
+                  onProductCreated={handleTransactionComplete}
+                />
               ) : (
                 <div className="movement-widescreen-grid">
                   <div className="movement-col-left">
@@ -1340,15 +1345,6 @@ function App() {
                   <div className="movement-col-right">
                     <div className="hardware-panel primary-accent operation-tabs-panel">
                       <div className="panel-body large-padding">
-                        {activeOpTab === 'register' && (
-                          <div className="tab-content-wrapper">
-                            <div className="tab-intro">
-                              <h3>Register Asset Master</h3>
-                              <p>Define a new hardware part number (UMO), unit costs, and configure initial location.</p>
-                            </div>
-                            <ProductCreatorForm key={`creator-${refreshKey}`} onProductCreated={handleTransactionComplete} />
-                          </div>
-                        )}
                         {activeOpTab === 'category' && (
                           <div className="tab-content-wrapper">
                             <div className="tab-intro">
