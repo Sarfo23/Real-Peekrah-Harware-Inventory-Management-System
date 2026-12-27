@@ -1321,6 +1321,11 @@ function App() {
                   key={`creator-${refreshKey}`}
                   onProductCreated={handleTransactionComplete}
                 />
+              ) : activeOpTab === 'transfer' ? (
+                <StockTransferForm
+                  key={`transfer-${refreshKey}`}
+                  onTransferComplete={handleTransactionComplete}
+                />
               ) : (
                 <div className="movement-widescreen-grid">
                   <div className="movement-col-left">
@@ -1352,15 +1357,6 @@ function App() {
                               <p>Configure hierarchical category tree to segregate hardware assets.</p>
                             </div>
                             <CategoryManager onCategoryAdded={handleTransactionComplete} />
-                          </div>
-                        )}
-                        {activeOpTab === 'transfer' && (
-                          <div className="tab-content-wrapper">
-                            <div className="tab-intro">
-                              <h3>Internal Stock Transfer</h3>
-                              <p>Transfer hardware assets directly between warehouses/shops. This logs matching outbound and inbound transactions.</p>
-                            </div>
-                            <StockTransferForm key={`transfer-${refreshKey}`} onTransferComplete={handleTransactionComplete} />
                           </div>
                         )}
                         {activeOpTab === 'locations' && (
