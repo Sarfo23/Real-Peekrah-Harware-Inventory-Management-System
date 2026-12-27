@@ -1,9 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+
+const formatGHS = (value) => {
+  const num = parseFloat(value);
+  const safe = Number.isFinite(num) ? num : 0;
+  return `GH₵${safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+};
+
+const formatCount = (value) => {
+  const num = Number(value);
+  return Number.isFinite(num) ? num.toLocaleString() : '0';
+};
 
 /**
- * ProductInventoryList Component
- * Displays a quick reference of all registered products
- * and allows editing, deleting, and logging stock transactions directly.
+ * ProductInventoryList Component — Friendly Catalog Registry
+ * Features one-click stock-status KPI filters, clean search & category toolbar,
+ * dark-mode-ready table, split Manage Asset modal, and 2-step Decommission modal (no window.confirm).
  */
 const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
   const currentUser = JSON.parse(localStorage.getItem('hims_user') || '{}');
@@ -14,31 +28,29 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [successBanner, setSuccessBanner] = useState(null);
 
-  // Search & Filter States
+  // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
-  const [stockStatusFilter, setStockStatusFilter] = useState('all');
+  const [stockStatusFilter, setStockStatusFilter] = useState('all'); // 'all' | 'normal' | 'low' | 'out'
 
-  // Edit Modal State
+  // Edit / Manage Modal
   const [editingProduct, setEditingProduct] = useState(null);
   const [editFormData, setEditFormData] = useState({
     name: '',
-    sku: '',
+    sku: 'PCS',
     categoryId: '',
     lowStockThreshold: 10,
     cost_price: 0,
     selling_price: 0
   });
   const [editMessage, setEditMessage] = useState(null);
-  const [successBanner, setSuccessBanner] = useState(null);
   const [editLoading, setEditLoading] = useState(false);
-
-  // Warehouse-wise inventory levels for the editing product
   const [productInventory, setProductInventory] = useState([]);
   const [inventoryLoading, setInventoryLoading] = useState(false);
 
-  // Quick Stock Movement State
+  // Quick Stock Movement inside Manage modal
   const [quickMovement, setQuickMovement] = useState({
     warehouseId: '',
     type: 'IN',
@@ -46,13 +58,15 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
   });
   const [movementLoading, setMovementLoading] = useState(false);
   const [movementMessage, setMovementMessage] = useState(null);
-
-  // Unit input states for quick movement
-  const [quickInputUnit, setQuickInputUnit] = useState('PCS'); // 'PCS' or 'BX'
+  const [quickInputUnit, setQuickInputUnit] = useState('PCS');
   const [quickNumBoxes, setQuickNumBoxes] = useState(1);
   const [quickQtyPerBox, setQuickQtyPerBox] = useState(10);
 
-  // Fetch products, categories, and warehouses
+  // 2-Step Decommission Modal
+  const [decomProduct, setDecomProduct] = useState(null);
+  const [decomChoice, setDecomChoice] = useState(null); // null | 'keepHistory' | 'deleteHistory'
+  const [decomLoading, setDecomLoading] = useState(false);
+
   const fetchData = async () => {
     setLoading(true);
     setError(null);
@@ -64,7 +78,7 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
       ]);
 
       if (!prodRes.ok || !catRes.ok || !wareRes.ok) {
-        throw new Error('Failed to fetch registry data');
+        throw new Error('Failed to fetch catalog registry data.');
       }
 
       setProducts(await prodRes.json());
@@ -83,12 +97,10 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
 
   useEffect(() => {
     if (isSuperAdmin && preselectedProductId && products.length > 0) {
-      const prod = products.find(p => p.id === preselectedProductId);
+      const prod = products.find((p) => Number(p.id) === Number(preselectedProductId));
       if (prod) {
         handleEditClick(prod);
-        if (onClearPreselected) {
-          onClearPreselected();
-        }
+        if (onClearPreselected) onClearPreselected();
       }
     }
   }, [preselectedProductId, products, onClearPreselected, isSuperAdmin]);
@@ -98,76 +110,125 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
     try {
       const res = await fetch(`/api/products/${productId}/inventory`);
       if (!res.ok) throw new Error('Failed to load warehouse stock levels');
-      const data = await res.json();
-      setProductInventory(data);
+      setProductInventory(await res.json());
     } catch (err) {
       console.error(err);
+      setProductInventory([]);
     } finally {
       setInventoryLoading(false);
     }
   };
 
-  // Decommission modal state
-  const [decomProduct, setDecomProduct] = useState(null);
+  const categoryMap = useMemo(() => {
+    const map = new Map();
+    categories.forEach((c) => {
+      map.set(Number(c.id), c.parent_name ? `${c.parent_name} › ${c.name}` : c.name);
+    });
+    return map;
+  }, [categories]);
 
-  const executeDecom = async (id, option) => {
-    const confirmMessage = option === 'keepHistory' 
-      ? `Are you sure you want to decommission "${decomProduct?.name || ''}" and hide it from active listings, while keeping its history on the dashboard?`
-      : `WARNING: This will permanently delete "${decomProduct?.name || ''}" and ALL of its transactional, sales, and inventory history. This operation is IRREVERSIBLE. Are you sure you want to proceed?`;
-      
-    if (!window.confirm(confirmMessage)) {
-      return;
-    }
+  const statusCounts = useMemo(() => {
+    let normal = 0;
+    let low = 0;
+    let out = 0;
+    products.forEach((p) => {
+      const qty = Number(p.quantity || 0);
+      const min = Number(p.low_stock_threshold || 0);
+      if (qty <= 0) out += 1;
+      else if (qty < min) low += 1;
+      else normal += 1;
+    });
+    return { all: products.length, normal, low, out };
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      const qty = Number(p.quantity || 0);
+      const min = Number(p.low_stock_threshold || 0);
+
+      const matchesSearch =
+        !q ||
+        (p.name && p.name.toLowerCase().includes(q)) ||
+        (p.sku && p.sku.toLowerCase().includes(q));
+
+      const matchesCategory =
+        !selectedCategory || Number(p.category_id) === Number(selectedCategory);
+
+      let matchesStatus = true;
+      if (stockStatusFilter === 'low') matchesStatus = qty > 0 && qty < min;
+      else if (stockStatusFilter === 'out') matchesStatus = qty <= 0;
+      else if (stockStatusFilter === 'normal') matchesStatus = qty >= min && qty > 0;
+
+      return matchesSearch && matchesCategory && matchesStatus;
+    });
+  }, [products, searchQuery, selectedCategory, stockStatusFilter]);
+
+  const executeDecom = async () => {
+    if (!decomProduct || !decomChoice) return;
+    setDecomLoading(true);
 
     try {
-      const res = await fetch(`/api/products/${id}?option=${option}`, { method: 'DELETE' });
+      const res = await fetch(`/api/products/${decomProduct.id}?option=${decomChoice}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Decommissioning failed');
+        throw new Error(data.error || 'Decommissioning failed.');
       }
-      
-      const successMessage = option === 'keepHistory'
-        ? `Product "${decomProduct?.name || ''}" has been decommissioned successfully. History kept on dashboard.`
-        : `Product "${decomProduct?.name || ''}" and all its transactional/sales history have been permanently deleted.`;
-      
-      setSuccessBanner(successMessage);
-      setTimeout(() => setSuccessBanner(null), 4000);
-      
-      setProducts(products.filter(p => p.id !== id));
+
+      const msg =
+        decomChoice === 'keepHistory'
+          ? `"${decomProduct.name}" decommissioned — historical reports preserved.`
+          : `"${decomProduct.name}" and all its history were permanently deleted.`;
+
+      setSuccessBanner(msg);
+      setTimeout(() => setSuccessBanner(null), 4500);
+      setProducts((prev) => prev.filter((p) => p.id !== decomProduct.id));
       setDecomProduct(null);
+      setDecomChoice(null);
     } catch (err) {
       setError(`Decommissioning error: ${err.message}`);
-      setTimeout(() => setError(null), 4000);
+      setTimeout(() => setError(null), 4500);
+      setDecomProduct(null);
+      setDecomChoice(null);
+    } finally {
+      setDecomLoading(false);
     }
   };
 
   const exportToCSV = () => {
     const headers = ['UMO', 'Name', 'Category', 'Stock Status', 'Closing Stock', 'Unit Cost (GH₵)', 'Unit Price (GH₵)', 'Total Valuation (GH₵)'];
-    const rows = filteredProducts.map(p => {
-      const stockStatus = p.quantity === 0 ? 'OUT' : (p.quantity < p.low_stock_threshold ? 'LOW' : 'OK');
-      const val = p.quantity * p.cost_price;
+    const rows = filteredProducts.map((p) => {
+      const qty = Number(p.quantity || 0);
+      const min = Number(p.low_stock_threshold || 0);
+      const stockStatus = qty <= 0 ? 'OUT' : qty < min ? 'LOW' : 'OK';
+      const val = qty * parseFloat(p.cost_price || 0);
       return [
         p.sku,
         p.name,
-        p.category_name || 'Unassigned',
+        categoryMap.get(Number(p.category_id)) || 'Unassigned',
         stockStatus,
-        p.quantity,
+        qty,
         p.cost_price,
         p.selling_price,
-        val
+        val.toFixed(2)
       ];
     });
 
-    const csvContent = [headers, ...rows].map(e => e.map(val => `"${String(val).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csvContent = [headers, ...rows]
+      .map((e) => e.map((val) => `"${String(val).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `HIMS_Active_Hardware_Registry_${new Date().toISOString().split('T')[0]}.csv`);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `HIMS_Catalog_Registry_${new Date().toISOString().split('T')[0]}.csv`);
     link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleEditClick = (product) => {
@@ -176,39 +237,27 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
       name: product.name,
       sku: product.sku,
       categoryId: product.category_id || '',
-      lowStockThreshold: product.low_stock_threshold || 10,
-      cost_price: product.cost_price || 0,
-      selling_price: product.selling_price || 0
+      lowStockThreshold: product.low_stock_threshold ?? 10,
+      cost_price: product.cost_price ?? 0,
+      selling_price: product.selling_price ?? 0
     });
     setEditMessage(null);
     setMovementMessage(null);
     setQuickMovement({
-      warehouseId: '',
+      warehouseId: warehouses[0]?.id ? String(warehouses[0].id) : '',
       type: 'IN',
       quantity: 1
     });
-    setQuickInputUnit(product.sku === 'BX' || product.sku === 'PCS' ? product.sku : 'PCS');
+    setQuickInputUnit(product.sku === 'BX' ? 'BX' : 'PCS');
     setQuickNumBoxes(1);
     setQuickQtyPerBox(10);
     fetchProductInventory(product.id);
   };
 
-  const handleEditChange = (e) => {
-    const { name, value } = e.target;
-    setEditFormData(prev => ({
-      ...prev,
-      [name]: name === 'categoryId' || name === 'lowStockThreshold'
-        ? parseInt(value) || ''
-        : name === 'cost_price' || name === 'selling_price'
-        ? parseFloat(value) || 0
-        : value
-    }));
-  };
-
   const handleEditSubmit = async (e) => {
     e.preventDefault();
-    if (!editFormData.name || !editFormData.sku || !editFormData.categoryId) {
-      setEditMessage({ type: 'error', text: 'Name, UMO, and Category are required.' });
+    if (!editFormData.name.trim() || !editFormData.sku || !editFormData.categoryId) {
+      setEditMessage({ type: 'error', text: 'Name, unit type, and category are required.' });
       return;
     }
 
@@ -220,25 +269,22 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: editFormData.name,
+          name: editFormData.name.trim(),
           sku: editFormData.sku.trim().toUpperCase(),
-          categoryId: editFormData.categoryId,
-          lowStockThreshold: editFormData.lowStockThreshold,
-          cost_price: editFormData.cost_price,
-          selling_price: editFormData.selling_price
+          categoryId: parseInt(editFormData.categoryId, 10),
+          lowStockThreshold: parseInt(editFormData.lowStockThreshold, 10) || 0,
+          cost_price: parseFloat(editFormData.cost_price) || 0,
+          selling_price: parseFloat(editFormData.selling_price) || 0
         })
       });
 
+      const data = await response.json().catch(() => ({}));
       if (response.ok) {
-        setEditMessage({ type: 'success', text: 'Hardware asset updated successfully!' });
+        setEditMessage({ type: 'success', text: 'Asset details saved.' });
         await fetchData();
-        // Keep modal open, but clear messages after a short delay
-        setTimeout(() => {
-          setEditMessage(null);
-        }, 1500);
+        setTimeout(() => setEditMessage(null), 2000);
       } else {
-        const errData = await response.json();
-        throw new Error(errData.error || 'Failed to update asset');
+        throw new Error(data.error || 'Failed to update asset.');
       }
     } catch (err) {
       setEditMessage({ type: 'error', text: err.message });
@@ -250,45 +296,39 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
   const handleQuickMovementSubmit = async (e) => {
     e.preventDefault();
     if (!quickMovement.warehouseId) {
-      setMovementMessage({ type: 'error', text: 'Select warehouse.' });
+      setMovementMessage({ type: 'error', text: 'Please select a warehouse.' });
       return;
     }
 
     setMovementLoading(true);
     setMovementMessage(null);
 
-    const finalQuantity = quickInputUnit === 'BX' ? (quickNumBoxes * quickQtyPerBox) : quickMovement.quantity;
-
-    const payload = {
-      productId: editingProduct.id,
-      warehouseId: parseInt(quickMovement.warehouseId),
-      type: quickMovement.type,
-      quantity: parseInt(finalQuantity) || 0
-    };
+    const finalQty =
+      quickInputUnit === 'BX'
+        ? quickNumBoxes * quickQtyPerBox
+        : parseInt(quickMovement.quantity, 10) || 0;
 
     try {
       const response = await fetch('/api/inventory/move', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          productId: editingProduct.id,
+          warehouseId: parseInt(quickMovement.warehouseId, 10),
+          type: quickMovement.type,
+          quantity: finalQty
+        })
       });
 
-      const result = await response.json();
-
+      const result = await response.json().catch(() => ({}));
       if (response.ok) {
-        setMovementMessage({ type: 'success', text: `Logged: ${result.message}` });
-        setQuickMovement(prev => ({ ...prev, quantity: 1 }));
+        setMovementMessage({ type: 'success', text: result.message || 'Stock movement logged.' });
+        setQuickMovement((prev) => ({ ...prev, quantity: 1 }));
         setQuickNumBoxes(1);
-        // Re-fetch current warehouse distribution levels and general products list
-        await Promise.all([
-          fetchProductInventory(editingProduct.id),
-          fetchData()
-        ]);
-        setTimeout(() => {
-          setMovementMessage(null);
-        }, 3000);
+        await Promise.all([fetchProductInventory(editingProduct.id), fetchData()]);
+        setTimeout(() => setMovementMessage(null), 3000);
       } else {
-        throw new Error(result.error || 'Transaction failed');
+        throw new Error(result.error || 'Transaction failed.');
       }
     } catch (err) {
       setMovementMessage({ type: 'error', text: err.message });
@@ -297,480 +337,591 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
     }
   };
 
-  const filteredProducts = products.filter(p => {
-    const matchesSearch = 
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.sku.toLowerCase().includes(searchQuery.toLowerCase());
-      
-    const matchesCategory = 
-      !selectedCategory || p.category_id === parseInt(selectedCategory);
-      
-    const isLowStock = p.quantity < p.low_stock_threshold && p.quantity > 0;
-    const isOutOfStock = p.quantity <= 0;
-    
-    let matchesStatus = true;
-    if (stockStatusFilter === 'low') {
-      matchesStatus = isLowStock;
-    } else if (stockStatusFilter === 'out') {
-      matchesStatus = isOutOfStock;
-    } else if (stockStatusFilter === 'normal') {
-      matchesStatus = !isLowStock && !isOutOfStock;
-    }
-    
-    return matchesSearch && matchesCategory && matchesStatus;
-  });
+  const editUnitProfit =
+    (parseFloat(editFormData.selling_price) || 0) - (parseFloat(editFormData.cost_price) || 0);
+  const editMarginPct =
+    parseFloat(editFormData.selling_price) > 0
+      ? (editUnitProfit / parseFloat(editFormData.selling_price)) * 100
+      : null;
 
-  const getStockStatusMarkup = (qty, threshold) => {
-    if (qty <= 0) {
-      return (
-        <span className="status-pill status-out" title="Out of Stock">
-          <span className="dot"></span> OUT (0)
-        </span>
-      );
-    }
-    if (qty < threshold) {
-      return (
-        <span className="status-pill status-low" title="Low Stock Alert">
-          <span className="dot"></span> LOW ({qty})
-        </span>
-      );
-    }
-    return (
-      <span className="status-pill status-ok" title="Stock Level OK">
-        <span className="dot"></span> OK ({qty})
-      </span>
-    );
-  };
+  const hasActiveFilters = Boolean(searchQuery || selectedCategory || stockStatusFilter !== 'all');
 
   return (
-    <div className="inventory-ref-panel">
-      <h3>Active Hardware Registry</h3>
-      
-      {!loading && !error && products.length > 0 && (
-        <div className="registry-filters">
-          <div className="filter-group search-bar">
-            <span className="search-icon">🔍</span>
-            <input
-              type="text"
-              placeholder="Search by UMO or item name..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="filter-input"
-            />
-          </div>
-          <div className="filter-group category-select">
-            <select
-              value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
-              className="filter-select"
-            >
-              <option value="">All Categories</option>
-              {categories.map(c => (
-                <option key={c.id} value={c.id}>
-                  {c.parent_name ? `${c.parent_name} > ${c.name}` : c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="filter-group status-select">
-            <select
-              value={stockStatusFilter}
-              onChange={e => setStockStatusFilter(e.target.value)}
-              className="filter-select"
-            >
-              <option value="all">All Levels</option>
-              <option value="normal">Good Stock</option>
-              <option value="low">Low Stock</option>
-              <option value="out">Out of Stock</option>
-            </select>
-          </div>
-          <button onClick={exportToCSV} className="btn-export-csv" title="Export Registry to Excel CSV">
-            📥 Export CSV
+    <div className="catreg-workspace">
+      {/* Clickable Stock Health Filter Tiles */}
+      <div className="catreg-stats-row" role="group" aria-label="Filter catalog by stock health">
+        {[
+          { key: 'all', label: 'All Assets', value: statusCounts.all, cls: 'is-all' },
+          { key: 'normal', label: 'Healthy Stock', value: statusCounts.normal, cls: 'is-ok' },
+          { key: 'low', label: 'Low Stock', value: statusCounts.low, cls: 'is-low' },
+          { key: 'out', label: 'Out of Stock', value: statusCounts.out, cls: 'is-out' }
+        ].map((stat) => (
+          <button
+            key={stat.key}
+            type="button"
+            className={`rpk-btn-plain stat-tile ${stat.cls} ${stockStatusFilter === stat.key ? 'is-active' : ''}`}
+            onClick={() => setStockStatusFilter(stat.key)}
+            aria-pressed={stockStatusFilter === stat.key}
+          >
+            <span className="stat-tile-label">{stat.label}</span>
+            <strong className="stat-tile-val">{formatCount(stat.value)}</strong>
           </button>
-        </div>
-      )}
+        ))}
+      </div>
 
-      {loading && <p className="loading-text">Scanning Hardware Assets...</p>}
-      {error && <p className="error-text">Error: {error}</p>}
+      {/* Search, Category Filter & CSV Export Toolbar */}
+      <div className="catreg-toolbar">
+        <div className="toolbar-search">
+          <svg className="search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            type="text"
+            placeholder="Search product name or SKU…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search catalog"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="rpk-btn-plain clear-x"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+            >
+              &times;
+            </button>
+          )}
+        </div>
+
+        <select
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+          aria-label="Filter by category"
+          className="toolbar-select"
+        >
+          <option value="">All Categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.parent_name ? `${c.parent_name} › ${c.name}` : c.name}
+            </option>
+          ))}
+        </select>
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            className="rpk-btn-plain btn-reset-filters"
+            onClick={() => {
+              setSearchQuery('');
+              setSelectedCategory('');
+              setStockStatusFilter('all');
+            }}
+          >
+            Reset
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="rpk-btn-plain btn-export-csv"
+          onClick={exportToCSV}
+          disabled={filteredProducts.length === 0}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Export CSV</span>
+        </button>
+      </div>
+
       {successBanner && (
-        <div className="status-banner success-banner" style={{ margin: '10px 0', padding: '10px', borderRadius: '4px', backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#22c55e', border: '1px solid #22c55e', fontWeight: 'bold', fontSize: '13px' }}>
-          ✅ {successBanner}
-        </div>
+        <div className="catreg-feedback success" role="status">{successBanner}</div>
+      )}
+      {error && (
+        <div className="catreg-feedback error" role="alert">{error}</div>
       )}
 
-      {!loading && !error && products.length === 0 && (
-        <p className="empty-text">No registered assets found.</p>
-      )}
-
-      {!loading && !error && products.length > 0 && filteredProducts.length === 0 && (
-        <p className="empty-text">No assets match the active filters.</p>
-      )}
-
-      {!loading && filteredProducts.length > 0 && (
-        <div className="ref-table-wrapper">
-          <table className="ref-table">
+      {/* Registry Table */}
+      {loading && products.length === 0 ? (
+        <p className="state-note">Loading catalog registry…</p>
+      ) : products.length === 0 ? (
+        <p className="state-note">No hardware assets registered yet.</p>
+      ) : filteredProducts.length === 0 ? (
+        <p className="state-note">No assets match the current filters.</p>
+      ) : (
+        <div className="catreg-table-wrap">
+          <table className="catreg-table">
             <thead>
               <tr>
+                <th>Product</th>
                 <th>UMO</th>
-                <th>Name</th>
                 <th>Stock Status</th>
-                <th>CumQty</th>
-                <th>Cost (GH₵)</th>
-                <th>Price (GH₵)</th>
+                <th>Cum. Qty</th>
+                <th>Cost</th>
+                <th>Selling Price</th>
                 {isSuperAdmin && <th style={{ textAlign: 'right' }}>Actions</th>}
               </tr>
             </thead>
             <tbody>
-              {filteredProducts.map(p => (
-                <tr key={p.id}>
-                  <td><code className="sku-code">{p.sku}</code></td>
-                  <td className="product-name-cell"><strong>{p.name}</strong></td>
-                  <td>{getStockStatusMarkup(p.quantity, p.low_stock_threshold)}</td>
-                  <td>{p.cumulative_quantity}</td>
-                  <td>{parseFloat(p.cost_price).toFixed(2)}</td>
-                  <td>{parseFloat(p.selling_price).toFixed(2)}</td>
-                  {isSuperAdmin && (
-                    <td style={{ textAlign: 'right' }}>
-                      <button className="btn-edit" onClick={() => handleEditClick(p)}>Manage</button>
-                      <button className="btn-delete" onClick={() => setDecomProduct(p)}>Decom</button>
+              {filteredProducts.map((p) => {
+                const qty = Number(p.quantity || 0);
+                const min = Number(p.low_stock_threshold || 0);
+                const status =
+                  qty <= 0
+                    ? { cls: 'is-out', text: 'Out (0)' }
+                    : qty < min
+                      ? { cls: 'is-low', text: `Low (${formatCount(qty)})` }
+                      : { cls: 'is-ok', text: `OK (${formatCount(qty)})` };
+                const catName = categoryMap.get(Number(p.category_id));
+
+                return (
+                  <tr key={p.id}>
+                    <td>
+                      <div className="prod-cell">
+                        <strong>{p.name}</strong>
+                        <span>{catName || 'Unassigned category'}</span>
+                      </div>
                     </td>
-                  )}
-                </tr>
-              ))}
+                    <td><code className="sku-pill">{p.sku}</code></td>
+                    <td>
+                      <span className={`status-pill ${status.cls}`}>
+                        <span className="pill-dot" aria-hidden="true"></span>
+                        {status.text}
+                      </span>
+                    </td>
+                    <td className="tabular">{formatCount(p.cumulative_quantity)}</td>
+                    <td className="tabular muted-num">{formatGHS(p.cost_price)}</td>
+                    <td className="tabular strong-price">{formatGHS(p.selling_price)}</td>
+                    {isSuperAdmin && (
+                      <td style={{ textAlign: 'right' }}>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="rpk-btn-plain btn-row-manage"
+                            onClick={() => handleEditClick(p)}
+                          >
+                            Manage
+                          </button>
+                          <button
+                            type="button"
+                            className="rpk-btn-plain btn-row-decom"
+                            onClick={() => {
+                              setDecomProduct(p);
+                              setDecomChoice(null);
+                            }}
+                          >
+                            Decom
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* Decommission Options Modal Overlay */}
+      {/* 2-Step Decommission Modal (No browser window.confirm) */}
       {decomProduct && (
-        <div className="modal-backdrop">
-          <div className="modal-container" style={{ maxWidth: '600px' }}>
-            <div className="modal-header" style={{ borderTop: '4px solid #ef4444' }}>
-              <h3>Decommission Hardware Product</h3>
-              <button className="modal-close-btn" onClick={() => setDecomProduct(null)}>&times;</button>
-            </div>
-            <div style={{ padding: '24px', backgroundColor: '#ffffff' }}>
-              <div style={{ display: 'flex', alignItems: 'center', marginBottom: '16px', color: '#dc2626', gap: '8px' }}>
-                <span style={{ fontSize: '24px' }}>🚨</span>
-                <strong style={{ fontSize: '16px' }}>Decommissioning: "{decomProduct.name}" ({decomProduct.sku})</strong>
+        <div
+          className="cr-modal-overlay"
+          onClick={() => {
+            if (!decomLoading) {
+              setDecomProduct(null);
+              setDecomChoice(null);
+            }
+          }}
+        >
+          <div className="cr-modal is-danger" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="decom-title">
+            <div className="cr-modal-head">
+              <div>
+                <h3 id="decom-title">Decommission Asset</h3>
+                <p>&ldquo;{decomProduct.name}&rdquo; ({decomProduct.sku})</p>
               </div>
-              
-              <p style={{ color: '#64748b', fontSize: '13px', lineHeight: '1.5', marginBottom: '24px' }}>
-                Choose how you want to handle the history of this product. Decommissioning cannot be undone.
-              </p>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
-                {/* Option A: Soft Delete */}
-                <div 
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    padding: '16px',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    backgroundColor: '#f8fafc',
-                    transition: 'all 0.2s'
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#3b82f6'; e.currentTarget.style.backgroundColor = '#f0fdf4'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.backgroundColor = '#f8fafc'; }}
-                  onClick={() => executeDecom(decomProduct.id, 'keepHistory')}
-                >
-                  <div style={{ marginRight: '12px', marginTop: '2px' }}>
-                    <span style={{ display: 'inline-block', width: '16px', height: '16px', borderRadius: '50%', border: '2px solid #3b82f6', backgroundColor: '#ffffff' }}></span>
-                  </div>
-                  <div>
-                    <strong style={{ color: '#0f172a', fontSize: '14px', display: 'block', marginBottom: '4px' }}>
-                      Option A: Decommission but Keep History
-                    </strong>
-                    <span style={{ color: '#475569', fontSize: '12px', lineHeight: '1.4', display: 'block' }}>
-                      Removes the product from all active catalog listings, but retains its transactional/sales history. 
-                      Past stock movements and sales data remain visible on the dashboard analytics.
-                    </span>
-                  </div>
-                </div>
-
-                {/* Option B: Hard Delete */}
-                <div 
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    padding: '16px',
-                    border: '1px solid #fecaca',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    backgroundColor: '#fff5f5',
-                    transition: 'all 0.2s'
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#ef4444'; e.currentTarget.style.backgroundColor = '#fef2f2'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = '#fecaca'; e.currentTarget.style.backgroundColor = '#fff5f5'; }}
-                  onClick={() => executeDecom(decomProduct.id, 'deleteHistory')}
-                >
-                  <div style={{ marginRight: '12px', marginTop: '2px' }}>
-                    <span style={{ display: 'inline-block', width: '16px', height: '16px', borderRadius: '50%', border: '2px solid #ef4444', backgroundColor: '#ffffff' }}></span>
-                  </div>
-                  <div>
-                    <strong style={{ color: '#b91c1c', fontSize: '14px', display: 'block', marginBottom: '4px' }}>
-                      Option B: Permanent Wipe (Erase Entire History)
-                    </strong>
-                    <span style={{ color: '#991b1b', fontSize: '12px', lineHeight: '1.4', display: 'block' }}>
-                      Permanently deletes the product, its inventory, and all associated transaction logs. 
-                      This cleans the dashboard of all sales/stock records for this product.
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            <div className="modal-footer-close">
-              <button 
-                className="btn-edit" 
-                style={{ backgroundColor: '#94a3b8', color: '#ffffff', marginRight: '8px', border: 'none' }}
-                onClick={() => setDecomProduct(null)}
+              <button
+                type="button"
+                className="rpk-btn-plain modal-x"
+                onClick={() => {
+                  setDecomProduct(null);
+                  setDecomChoice(null);
+                }}
+                disabled={decomLoading}
+                aria-label="Close"
               >
-                Cancel
+                &times;
               </button>
+            </div>
+
+            <div className="cr-modal-body">
+              {!decomChoice ? (
+                <>
+                  <p className="decom-lead">
+                    Choose how to handle this product&apos;s historical records. This action cannot be undone.
+                  </p>
+                  <div className="decom-options">
+                    <button
+                      type="button"
+                      className="rpk-btn-plain decom-option is-safe"
+                      onClick={() => setDecomChoice('keepHistory')}
+                    >
+                      <strong>Keep History (Recommended)</strong>
+                      <span>Removes the item from active listings while keeping past sales and ledger analytics intact.</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="rpk-btn-plain decom-option is-wipe"
+                      onClick={() => setDecomChoice('deleteHistory')}
+                    >
+                      <strong>Permanent Wipe</strong>
+                      <span>Deletes the product, its stock balances, and all associated transaction logs permanently.</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className={`decom-confirm-box ${decomChoice === 'deleteHistory' ? 'is-wipe' : ''}`}>
+                  <strong>
+                    {decomChoice === 'keepHistory'
+                      ? 'Confirm decommissioning (history preserved)'
+                      : 'Confirm permanent wipe'}
+                  </strong>
+                  <p>
+                    {decomChoice === 'keepHistory'
+                      ? `"${decomProduct.name}" will be hidden from active catalogs and sales screens, while its historical data stays visible in reports.`
+                      : `This permanently erases "${decomProduct.name}" along with every transaction and sales log referencing it.`}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="cr-modal-foot">
+              {decomChoice ? (
+                <>
+                  <button
+                    type="button"
+                    className="rpk-btn-plain btn-modal-cancel"
+                    onClick={() => setDecomChoice(null)}
+                    disabled={decomLoading}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className={`rpk-btn-plain ${decomChoice === 'deleteHistory' ? 'btn-modal-danger' : 'btn-modal-primary'}`}
+                    onClick={executeDecom}
+                    disabled={decomLoading}
+                  >
+                    {decomLoading
+                      ? 'Processing…'
+                      : decomChoice === 'deleteHistory'
+                        ? 'Permanently Delete'
+                        : 'Confirm Decommission'}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="rpk-btn-plain btn-modal-cancel"
+                  onClick={() => setDecomProduct(null)}
+                >
+                  Cancel
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Split Edit & Stock Movement Modal Overlay */}
+      {/* Split Manage Asset Modal */}
       {editingProduct && (
-        <div className="modal-backdrop">
-          <div className="modal-container">
-            <div className="modal-header">
-              <h3>Manage Hardware Asset: {editingProduct.sku}</h3>
-              <button className="modal-close-btn" onClick={() => setEditingProduct(null)}>&times;</button>
+        <div className="cr-modal-overlay" onClick={() => setEditingProduct(null)}>
+          <div className="cr-modal is-wide" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="manage-title">
+            <div className="cr-modal-head">
+              <div>
+                <h3 id="manage-title">Manage Asset</h3>
+                <p>{editingProduct.name} &bull; {editingProduct.sku}</p>
+              </div>
+              <button type="button" className="rpk-btn-plain modal-x" onClick={() => setEditingProduct(null)} aria-label="Close">
+                &times;
+              </button>
             </div>
-            
-            <div className="modal-body-split">
-              {/* Left Column: Product Details Form */}
-              <div className="modal-col-details">
-                <h4>Asset Metadata</h4>
-                <form onSubmit={handleEditSubmit} className="modal-form">
-                  <div className="form-group">
-                    <label>Asset Name</label>
+
+            <div className="manage-split">
+              {/* Left: Metadata Editor */}
+              <div className="manage-col">
+                <h4>Asset Details &amp; Pricing</h4>
+                <form onSubmit={handleEditSubmit} className="manage-form">
+                  <div className="field-block">
+                    <label htmlFor="ed-name">Product Name</label>
                     <input
+                      id="ed-name"
                       type="text"
-                      name="name"
                       value={editFormData.name}
-                      onChange={handleEditChange}
+                      onChange={(e) => setEditFormData((prev) => ({ ...prev, name: e.target.value }))}
                       required
                     />
                   </div>
 
-                  <div className="form-group">
-                    <label>Unit Type (SKU)</label>
+                  <div className="two-col">
+                    <div className="field-block">
+                      <label>Unit Type (SKU)</label>
+                      <div className="unit-seg">
+                        <button
+                          type="button"
+                          className={`rpk-btn-plain seg-btn ${editFormData.sku === 'PCS' ? 'is-active' : ''}`}
+                          onClick={() => setEditFormData((prev) => ({ ...prev, sku: 'PCS' }))}
+                        >
+                          PCS
+                        </button>
+                        <button
+                          type="button"
+                          className={`rpk-btn-plain seg-btn ${editFormData.sku === 'BX' ? 'is-active' : ''}`}
+                          onClick={() => setEditFormData((prev) => ({ ...prev, sku: 'BX' }))}
+                        >
+                          BX
+                        </button>
+                      </div>
+                    </div>
+                    <div className="field-block">
+                      <label htmlFor="ed-limit">Low Stock Limit</label>
+                      <input
+                        id="ed-limit"
+                        type="number"
+                        min="0"
+                        value={editFormData.lowStockThreshold}
+                        onChange={(e) => setEditFormData((prev) => ({ ...prev, lowStockThreshold: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="field-block">
+                    <label htmlFor="ed-cat">Category</label>
                     <select
-                      name="sku"
-                      value={editFormData.sku}
-                      onChange={handleEditChange}
+                      id="ed-cat"
+                      value={editFormData.categoryId}
+                      onChange={(e) => setEditFormData((prev) => ({ ...prev, categoryId: e.target.value }))}
                       required
                     >
-                      <option value="PCS">PCS (Pieces)</option>
-                      <option value="BX">BX (Boxes)</option>
+                      <option value="">-- Choose category --</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.parent_name ? `${c.parent_name} › ${c.name}` : c.name}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
-                  <div className="form-row">
-                    <div className="form-group">
-                      <label>Cost Price (GH₵)</label>
+                  <div className="two-col">
+                    <div className="field-block">
+                      <label htmlFor="ed-cost">Cost (GH₵)</label>
                       <input
+                        id="ed-cost"
                         type="number"
-                        name="cost_price"
                         min="0"
                         step="0.01"
                         value={editFormData.cost_price}
-                        onChange={handleEditChange}
+                        onChange={(e) => setEditFormData((prev) => ({ ...prev, cost_price: e.target.value }))}
                       />
                     </div>
-                    <div className="form-group">
-                      <label>Selling Price (GH₵)</label>
+                    <div className="field-block">
+                      <label htmlFor="ed-sell">Selling Price (GH₵)</label>
                       <input
+                        id="ed-sell"
                         type="number"
-                        name="selling_price"
                         min="0"
                         step="0.01"
                         value={editFormData.selling_price}
-                        onChange={handleEditChange}
+                        onChange={(e) => setEditFormData((prev) => ({ ...prev, selling_price: e.target.value }))}
                       />
                     </div>
                   </div>
 
-                  <div className="form-row">
-                    <div className="form-group">
-                      <label>Category</label>
-                      <select
-                        name="categoryId"
-                        value={editFormData.categoryId}
-                        onChange={handleEditChange}
-                        required
-                      >
-                        <option value="">-- Choose Category --</option>
-                        {categories.map(c => (
-                          <option key={c.id} value={c.id}>
-                            {c.parent_name ? `${c.parent_name} > ${c.name}` : c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="form-group">
-                      <label>Low Stock Limit</label>
-                      <input
-                        type="number"
-                        name="lowStockThreshold"
-                        min="0"
-                        value={editFormData.lowStockThreshold}
-                        onChange={handleEditChange}
-                      />
-                    </div>
+                  <div className={`margin-strip ${editUnitProfit < 0 ? 'is-neg' : 'is-pos'}`}>
+                    <span>Unit profit</span>
+                    <strong>
+                      {formatGHS(editUnitProfit)}
+                      {editMarginPct !== null ? ` (${editMarginPct.toFixed(0)}%)` : ''}
+                    </strong>
                   </div>
 
                   {editMessage && (
-                    <div className={`modal-message ${editMessage.type}`}>
-                      {editMessage.text}
-                    </div>
+                    <div className={`catreg-feedback ${editMessage.type}`}>{editMessage.text}</div>
                   )}
 
-                  <div className="modal-actions">
-                    <button type="submit" className="btn-save" disabled={editLoading}>
-                      {editLoading ? 'Saving...' : 'Save Metadata'}
-                    </button>
-                  </div>
+                  <button type="submit" className="rpk-btn-plain btn-modal-primary w-full" disabled={editLoading}>
+                    {editLoading ? 'Saving…' : 'Save Changes'}
+                  </button>
                 </form>
               </div>
 
-              {/* Right Column: Warehouse Stock Distribution & Quick Stock Movement */}
-              <div className="modal-col-stock">
+              {/* Right: Warehouse Distribution + Quick Move */}
+              <div className="manage-col">
                 <h4>Warehouse Distribution</h4>
-                {inventoryLoading ? (
-                  <p className="loading-sub-text">Scanning Stockrooms...</p>
-                ) : (
-                  <div className="stock-breakdown-list">
-                    {productInventory.length === 0 ? (
-                      <p className="empty-sub-text">No active storage records found.</p>
-                    ) : (
-                      <table className="breakdown-table">
-                        <thead>
-                          <tr>
-                            <th>Warehouse</th>
-                            <th>Qty</th>
+                <div className="dist-box">
+                  {inventoryLoading ? (
+                    <p className="dist-note">Loading warehouse balances…</p>
+                  ) : productInventory.length === 0 ? (
+                    <p className="dist-note">No stock assigned to any location yet.</p>
+                  ) : (
+                    <table className="dist-table">
+                      <thead>
+                        <tr>
+                          <th>Location</th>
+                          <th style={{ textAlign: 'right' }}>Stock</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productInventory.map((w) => (
+                          <tr key={w.warehouse_id}>
+                            <td>
+                              <strong>{w.warehouse_name}</strong>
+                              <span className="dist-loc">{w.warehouse_location || 'No address'}</span>
+                            </td>
+                            <td style={{ textAlign: 'right' }} className="tabular">
+                              <strong>{formatCount(w.quantity)}</strong>
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {productInventory.map(w => (
-                            <tr key={w.warehouse_id} className={w.quantity === 0 ? 'inactive-row' : ''}>
-                              <td>{w.warehouse_name} <span className="location-lbl">({w.warehouse_location || 'No Location'})</span></td>
-                              <td><strong>{w.quantity}</strong></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                )}
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
 
-                <div className="modal-quick-movement">
-                  <h4>Quick Stock Movement</h4>
-                  <form onSubmit={handleQuickMovementSubmit} className="quick-move-form">
-                    <div className="form-group">
-                      <label>Warehouse</label>
+                <div className="quick-move-card">
+                  <h5>Quick Stock Adjustment</h5>
+                  <form onSubmit={handleQuickMovementSubmit} className="manage-form">
+                    <div className="field-block">
+                      <label htmlFor="qm-wh">Warehouse</label>
                       <select
+                        id="qm-wh"
                         value={quickMovement.warehouseId}
-                        onChange={e => setQuickMovement(prev => ({ ...prev, warehouseId: e.target.value }))}
+                        onChange={(e) => setQuickMovement((prev) => ({ ...prev, warehouseId: e.target.value }))}
                         required
                       >
-                        <option value="">-- Target Warehouse --</option>
-                        {warehouses.map(w => (
+                        <option value="">-- Choose warehouse --</option>
+                        {warehouses.map((w) => (
                           <option key={w.id} value={w.id}>{w.name}</option>
                         ))}
                       </select>
                     </div>
 
-                    <div className="form-row">
-                      <div className="form-group">
-                        <label>Input Unit</label>
-                        <select
-                          value={quickInputUnit}
-                          onChange={e => setQuickInputUnit(e.target.value)}
-                        >
-                          <option value="PCS">PCS (Pieces)</option>
-                          <option value="BX">BX (Boxes)</option>
-                        </select>
+                    <div className="two-col">
+                      <div className="field-block">
+                        <label>Direction</label>
+                        <div className="unit-seg">
+                          <button
+                            type="button"
+                            className={`rpk-btn-plain seg-btn ${quickMovement.type === 'IN' ? 'is-in' : ''}`}
+                            onClick={() => setQuickMovement((prev) => ({ ...prev, type: 'IN' }))}
+                          >
+                            IN
+                          </button>
+                          <button
+                            type="button"
+                            className={`rpk-btn-plain seg-btn ${quickMovement.type === 'OUT' ? 'is-out' : ''}`}
+                            onClick={() => setQuickMovement((prev) => ({ ...prev, type: 'OUT' }))}
+                          >
+                            OUT
+                          </button>
+                        </div>
                       </div>
-                      <div className="form-group">
-                        <label>Type</label>
-                        <select
-                          value={quickMovement.type}
-                          onChange={e => setQuickMovement(prev => ({ ...prev, type: e.target.value }))}
-                        >
-                          <option value="IN">IN (Replenish)</option>
-                          <option value="OUT">OUT (Dispatch)</option>
-                        </select>
+                      <div className="field-block">
+                        <label>Unit</label>
+                        <div className="unit-seg">
+                          <button
+                            type="button"
+                            className={`rpk-btn-plain seg-btn ${quickInputUnit === 'PCS' ? 'is-active' : ''}`}
+                            onClick={() => setQuickInputUnit('PCS')}
+                          >
+                            PCS
+                          </button>
+                          <button
+                            type="button"
+                            className={`rpk-btn-plain seg-btn ${quickInputUnit === 'BX' ? 'is-active' : ''}`}
+                            onClick={() => setQuickInputUnit('BX')}
+                          >
+                            BX
+                          </button>
+                        </div>
                       </div>
                     </div>
 
                     {quickInputUnit === 'BX' ? (
-                      <div className="form-row" style={{ backgroundColor: '#f1f5f9', padding: '6px', borderRadius: '4px', border: '1px dashed #cbd5e1' }}>
-                        <div className="form-group">
-                          <label>Boxes</label>
+                      <div className="two-col">
+                        <div className="field-block">
+                          <label htmlFor="qm-bx">Boxes</label>
                           <input
+                            id="qm-bx"
                             type="number"
                             min="1"
                             value={quickNumBoxes}
-                            onChange={e => setQuickNumBoxes(Math.max(1, parseInt(e.target.value) || 1))}
+                            onChange={(e) => setQuickNumBoxes(Math.max(1, parseInt(e.target.value, 10) || 1))}
                             required
                           />
                         </div>
-                        <div className="form-group">
-                          <label>Qty / Box</label>
+                        <div className="field-block">
+                          <label htmlFor="qm-qpb">Qty / Box</label>
                           <input
+                            id="qm-qpb"
                             type="number"
                             min="1"
                             value={quickQtyPerBox}
-                            onChange={e => setQuickQtyPerBox(Math.max(1, parseInt(e.target.value) || 1))}
+                            onChange={(e) => setQuickQtyPerBox(Math.max(1, parseInt(e.target.value, 10) || 1))}
                             required
                           />
                         </div>
                       </div>
                     ) : (
-                      <div className="form-group">
-                        <label>Qty (Pieces)</label>
+                      <div className="field-block">
+                        <label htmlFor="qm-qty">Quantity (Pieces)</label>
                         <input
+                          id="qm-qty"
                           type="number"
                           min="1"
                           value={quickMovement.quantity}
-                          onChange={e => setQuickMovement(prev => ({ ...prev, quantity: Math.max(1, parseInt(e.target.value) || 1) }))}
+                          onChange={(e) =>
+                            setQuickMovement((prev) => ({
+                              ...prev,
+                              quantity: Math.max(1, parseInt(e.target.value, 10) || 1)
+                            }))
+                          }
                           required
                         />
                       </div>
                     )}
 
                     {quickInputUnit === 'BX' && (
-                      <div style={{ fontSize: '10px', color: '#64748b', textAlign: 'right', marginTop: '-4px' }}>
-                        Total quantity to record: <strong>{quickNumBoxes * quickQtyPerBox}</strong> Pieces
+                      <div className="bx-note">
+                        Total: <strong>{formatCount(quickNumBoxes * quickQtyPerBox)}</strong> pieces
                       </div>
                     )}
 
-                    <button type="submit" className="btn-log-movement" disabled={movementLoading || !quickMovement.warehouseId}>
-                      {movementLoading ? 'Logging...' : 'Log Movement'}
+                    <button
+                      type="submit"
+                      className={`rpk-btn-plain w-full ${quickMovement.type === 'IN' ? 'btn-qm-in' : 'btn-qm-out'}`}
+                      disabled={movementLoading || !quickMovement.warehouseId}
+                    >
+                      {movementLoading ? 'Logging…' : `Log ${quickMovement.type} Movement`}
                     </button>
                   </form>
-                  
+
                   {movementMessage && (
-                    <div className={`modal-message ${movementMessage.type}`} style={{ marginTop: '10px' }}>
+                    <div className={`catreg-feedback ${movementMessage.type}`} style={{ marginTop: 10 }}>
                       {movementMessage.text}
                     </div>
                   )}
                 </div>
               </div>
             </div>
-            
-            <div className="modal-footer-close">
-              <button type="button" className="btn-cancel" onClick={() => setEditingProduct(null)}>
-                Close Manager
+
+            <div className="cr-modal-foot">
+              <button type="button" className="rpk-btn-plain btn-modal-cancel" onClick={() => setEditingProduct(null)}>
+                Close
               </button>
             </div>
           </div>
@@ -778,457 +929,354 @@ const ProductInventoryList = ({ preselectedProductId, onClearPreselected }) => {
       )}
 
       <style jsx>{`
-        .inventory-ref-panel {
-          background: #ffffff;
-          border-radius: var(--hw-radius);
-          font-family: 'Inter', sans-serif;
-        }
-        .inventory-ref-panel h3 {
-          margin: 0 0 15px 0;
-          font-size: 13px;
-          text-transform: uppercase;
-          color: var(--hw-charcoal);
-          letter-spacing: 0.05em;
-          border-bottom: 2px solid var(--hw-bg);
-          padding-bottom: 8px;
-        }
-        .registry-filters {
+        .catreg-workspace { display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; }
+
+        /* Stat Filter Tiles */
+        .catreg-stats-row {
           display: grid;
-          grid-template-columns: 2fr 1fr 1fr;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: 12px;
-          margin-bottom: 15px;
         }
-        @media (max-width: 768px) {
-          .registry-filters {
-            grid-template-columns: 1fr;
-          }
+        @media (max-width: 820px) { .catreg-stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+        .stat-tile {
+          background: var(--hw-bg-light);
+          border: 1.5px solid var(--hw-border);
+          border-radius: 12px;
+          padding: 12px 15px;
+          text-align: left;
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          transition: all 0.14s ease;
         }
-        .filter-group {
+        .stat-tile:hover { border-color: rgba(88, 24, 96, 0.35); }
+        .stat-tile-label { font-size: 11.5px; font-weight: 600; color: var(--hw-steel); }
+        .stat-tile-val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--hw-charcoal); }
+
+        .stat-tile.is-all.is-active { background: var(--rpk-plum-soft); border-color: var(--rpk-plum); }
+        .stat-tile.is-ok.is-active { background: #ecfdf5; border-color: #059669; }
+        .stat-tile.is-low.is-active { background: #fffbeb; border-color: #d97706; }
+        .stat-tile.is-out.is-active { background: #fef2f2; border-color: #dc2626; }
+
+        :global(.dark-theme) .stat-tile.is-all.is-active { background: rgba(176, 32, 80, 0.16); border-color: #d94c7a; }
+        :global(.dark-theme) .stat-tile.is-ok.is-active { background: rgba(5, 150, 105, 0.16); border-color: #34d399; }
+        :global(.dark-theme) .stat-tile.is-low.is-active { background: rgba(217, 119, 6, 0.16); border-color: #fbbf24; }
+        :global(.dark-theme) .stat-tile.is-out.is-active { background: rgba(220, 38, 38, 0.18); border-color: #f87171; }
+
+        /* Toolbar */
+        .catreg-toolbar {
           display: flex;
           align-items: center;
-          position: relative;
+          gap: 10px;
+          flex-wrap: wrap;
         }
-        .filter-input {
+        .toolbar-search { position: relative; flex: 1; min-width: 220px; display: flex; align-items: center; }
+        .search-ico { position: absolute; left: 13px; color: var(--hw-steel); pointer-events: none; }
+        .toolbar-search input {
           width: 100%;
-          padding: 8px 12px 8px 30px !important;
+          height: 40px;
+          padding: 0 36px 0 38px !important;
+          border-radius: 9px !important;
+          border: 1.5px solid var(--hw-border) !important;
+          background: var(--hw-bg-light) !important;
+          color: var(--hw-charcoal) !important;
+          font-size: 13.5px !important;
+          box-sizing: border-box;
+        }
+        .clear-x { position: absolute; right: 10px; font-size: 18px; color: var(--hw-steel); }
+        .toolbar-select {
+          height: 40px;
+          min-width: 180px;
+          padding: 0 12px !important;
+          border-radius: 9px !important;
+          border: 1.5px solid var(--hw-border) !important;
+          background: var(--hw-bg-light) !important;
+          color: var(--hw-charcoal) !important;
           font-size: 13px !important;
-          border: 1px solid var(--hw-border) !important;
-          border-radius: 4px !important;
         }
-        .filter-select {
-          width: 100%;
-          padding: 8px 12px !important;
-          font-size: 13px !important;
-          border: 1px solid var(--hw-border) !important;
-          border-radius: 4px !important;
-          cursor: pointer;
+        .btn-reset-filters {
+          height: 40px;
+          padding: 0 13px;
+          border-radius: 9px;
+          border: 1px solid var(--hw-border);
+          background: var(--hw-panel-bg);
+          color: var(--hw-steel);
+          font-size: 12.5px;
+          font-weight: 600;
         }
-        .search-icon {
-          position: absolute;
-          left: 10px;
-          color: #94a3b8;
-          font-size: 13px;
-          pointer-events: none;
+        .btn-export-csv {
+          height: 40px;
+          padding: 0 15px;
+          border-radius: 9px;
+          border: 1px solid var(--rpk-plum);
+          background: var(--rpk-plum-soft);
+          color: var(--rpk-accent-text);
+          font-size: 12.5px;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          white-space: nowrap;
         }
-        
+        .btn-export-csv:hover:not(:disabled) { background: var(--rpk-plum); color: #ffffff; }
+        .btn-export-csv:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* Table */
+        .catreg-table-wrap {
+          max-height: 560px;
+          overflow: auto;
+          border: 1px solid var(--hw-border);
+          border-radius: 12px;
+        }
+        @media (max-width: 640px) {
+          .toolbar-search { flex: 1 1 100%; min-width: 0; }
+          .toolbar-select { flex: 1 1 140px; min-width: 0; }
+          .btn-export-csv { justify-content: center; }
+          .catreg-table-wrap { max-height: none; overflow-y: visible; overflow-x: auto; }
+        }
+        .catreg-table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 13px; }
+        .catreg-table th, .catreg-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--hw-border); vertical-align: middle; }
+        .catreg-table th { background: var(--hw-bg-light); color: var(--hw-steel); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; position: sticky; top: 0; z-index: 2; }
+        .catreg-table tbody tr:hover td { background: var(--hw-bg-light); }
+        .catreg-table tbody tr:last-child td { border-bottom: none; }
+
+        .prod-cell { display: flex; flex-direction: column; gap: 2px; }
+        .prod-cell strong { font-size: 13.5px; color: var(--hw-charcoal); }
+        .prod-cell span { font-size: 11.5px; color: var(--hw-steel); }
+        .sku-pill {
+          background: var(--rpk-plum-soft);
+          color: var(--rpk-accent-text);
+          padding: 2px 7px;
+          border-radius: 6px;
+          font-size: 11.5px;
+          font-weight: 600;
+          white-space: nowrap;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
         .status-pill {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          padding: 4px 8px;
-          border-radius: 12px;
-          font-size: 11px;
-          font-weight: 700;
-          letter-spacing: 0.02em;
+          padding: 3px 9px;
+          border-radius: 999px;
+          font-size: 11.5px;
+          font-weight: 600;
+          white-space: nowrap;
         }
-        .status-pill.status-ok {
-          background-color: #ecfdf5;
-          color: #047857;
-          border: 1px solid #a7f3d0;
-        }
-        .status-pill.status-ok .dot {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background-color: #10b981;
-        }
-        .status-pill.status-low {
-          background-color: #fff7ed;
-          color: #c2410c;
-          border: 1px solid #ffedd5;
-        }
-        .status-pill.status-low .dot {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background-color: #f97316;
-        }
-        .status-pill.status-out {
-          background-color: #fef2f2;
-          color: #b91c1c;
-          border: 1px solid #fee2e2;
-        }
-        .status-pill.status-out .dot {
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background-color: #ef4444;
-        }
-        
-        .loading-text, .empty-text {
-          font-size: 13px;
-          color: #64748b;
-          font-style: italic;
-          padding: 10px 0;
-        }
-        .error-text {
-          font-size: 13px;
-          color: #ef4444;
-          padding: 10px 0;
-        }
-        .ref-table-wrapper {
-          max-height: 580px;
-          overflow-y: auto;
-          overflow-x: auto;
-          width: 100%;
-          border: 1px solid var(--hw-border);
-          border-radius: 4px;
-          -webkit-overflow-scrolling: touch;
-        }
-        .ref-table {
-          width: 100%;
-          min-width: 750px;
+        .pill-dot { width: 6px; height: 6px; border-radius: 50%; }
+        .status-pill.is-ok { background: #ecfdf5; color: #047857; }
+        .status-pill.is-ok .pill-dot { background: #10b981; }
+        .status-pill.is-low { background: #fffbeb; color: #b45309; }
+        .status-pill.is-low .pill-dot { background: #f59e0b; }
+        .status-pill.is-out { background: #fef2f2; color: #b91c1c; }
+        .status-pill.is-out .pill-dot { background: #ef4444; }
+        :global(.dark-theme) .status-pill.is-ok { background: rgba(5, 150, 105, 0.2); color: #34d399; }
+        :global(.dark-theme) .status-pill.is-low { background: rgba(217, 119, 6, 0.22); color: #fcd34d; }
+        :global(.dark-theme) .status-pill.is-out { background: rgba(220, 38, 38, 0.22); color: #fca5a5; }
+
+        .tabular { font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .muted-num { color: var(--hw-steel); }
+        .strong-price { font-weight: 700; color: var(--hw-charcoal); }
+
+        .row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
+        .btn-row-manage, .btn-row-decom {
+          height: 30px;
+          padding: 0 11px;
+          border-radius: 7px;
           font-size: 12px;
-          border-collapse: collapse;
-          text-align: left;
-        }
-        .ref-table th {
-          position: sticky;
-          top: 0;
-          background: #f8fafc;
-          color: #475569;
-          font-weight: 700;
-          padding: 10px 12px;
-          border-bottom: 2px solid var(--hw-border);
-          z-index: 2;
-        }
-        .ref-table td {
-          padding: 10px 12px;
-          border-bottom: 1px solid #f1f5f9;
-          vertical-align: middle;
-        }
-        .ref-table tr:hover {
-          background-color: #f8fafc;
-        }
-        .sku-code {
-          background: #f1f5f9;
-          padding: 2px 6px;
-          border-radius: 4px;
-          font-family: monospace;
-          color: var(--hw-steel);
           font-weight: 600;
         }
-        .product-name-cell {
-          font-size: 12px;
-          color: var(--hw-slate-dark);
-        }
-        .warning-text {
-          color: #ea580c;
-          font-weight: 700;
-          display: flex;
-          align-items: center;
-          gap: 4px;
-        }
-        .warning-dot {
-          background-color: #f97316;
-          color: white;
-          border-radius: 50%;
-          width: 14px;
-          height: 14px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 9px;
-          font-weight: 900;
-        }
-        .btn-edit {
-          background-color: #475569 !important;
-          margin-right: 6px;
-          padding: 4px 8px !important;
-          font-size: 11px !important;
-        }
-        .btn-edit:hover {
-          background-color: #334155 !important;
-        }
-        .btn-delete {
-          background-color: #ef4444 !important;
-          padding: 4px 8px !important;
-          font-size: 11px !important;
-        }
-        .btn-delete:hover {
-          background-color: #dc2626 !important;
-        }
+        .btn-row-manage { border: 1px solid var(--hw-border); background: var(--hw-panel-bg); color: var(--hw-charcoal); }
+        .btn-row-manage:hover { border-color: var(--rpk-plum); background: var(--rpk-plum-soft); color: var(--rpk-accent-text); }
+        .btn-row-decom { border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
+        .btn-row-decom:hover { background: #dc2626; border-color: #dc2626; color: #ffffff; }
+        :global(.dark-theme) .btn-row-decom { background: rgba(220, 38, 38, 0.14); border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; }
 
-        /* Modal styling consistent with Industrial aesthetic */
-        .modal-backdrop {
+        .state-note { padding: 32px 16px; text-align: center; color: var(--hw-steel); font-size: 13.5px; margin: 0; }
+        .catreg-feedback { padding: 10px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 500; }
+        .catreg-feedback.success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+        .catreg-feedback.error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+        :global(.dark-theme) .catreg-feedback.success { background: rgba(5, 150, 105, 0.18); color: #a7f3d0; border-color: rgba(16, 185, 129, 0.35); }
+        :global(.dark-theme) .catreg-feedback.error { background: rgba(220, 38, 38, 0.18); color: #fecaca; border-color: rgba(239, 68, 68, 0.35); }
+
+        /* Modals */
+        .cr-modal-overlay {
           position: fixed;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          background-color: rgba(15, 23, 42, 0.6);
-          backdrop-filter: blur(4px);
+          inset: 0;
+          background: rgba(21, 7, 26, 0.58);
+          backdrop-filter: blur(5px);
+          z-index: 9999;
           display: flex;
           align-items: center;
           justify-content: center;
-          z-index: 9999;
-          animation: fadeIn 0.2s ease-out;
+          padding: 16px;
         }
-        .modal-container {
-          background: #ffffff;
-          border-radius: 6px;
-          width: 95%;
-          max-width: 900px; /* Wider split layout */
-          border-top: 4px solid var(--hw-orange);
-          box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.2);
+        .cr-modal {
+          width: 100%;
+          max-width: 500px;
+          max-height: 90vh;
+          display: flex;
+          flex-direction: column;
+          background: var(--hw-panel-bg);
+          border: 1px solid var(--hw-border);
+          border-radius: 16px;
           overflow: hidden;
+          box-shadow: 0 26px 56px -14px rgba(0, 0, 0, 0.4);
         }
-        .modal-header {
-          background-color: var(--hw-charcoal);
-          padding: 14px 20px;
+        .cr-modal.is-wide { max-width: 880px; }
+        .cr-modal::before {
+          content: '';
+          display: block;
+          height: 3px;
+          width: 100%;
+          background: linear-gradient(90deg, var(--rpk-plum) 0%, var(--rpk-berry) 100%);
+          flex-shrink: 0;
+        }
+        .cr-modal.is-danger::before { background: #dc2626; }
+        .cr-modal-head {
+          padding: 16px 22px;
+          border-bottom: 1px solid var(--hw-border);
           display: flex;
           justify-content: space-between;
           align-items: center;
-        }
-        .modal-header h3 {
-          margin: 0;
-          color: #ffffff;
-          font-size: 14px;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
-          border-bottom: none;
-          padding-bottom: 0;
-        }
-        .modal-close-btn {
-          background: transparent !important;
-          border: none !important;
-          color: #94a3b8 !important;
-          font-size: 24px !important;
-          cursor: pointer;
-          padding: 0 !important;
-          line-height: 1;
-        }
-        .modal-close-btn:hover {
-          color: #ffffff !important;
-        }
-        
-        .modal-body-split {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 24px;
-          padding: 20px;
-          background-color: #ffffff;
-        }
-        @media (max-width: 768px) {
-          .modal-body-split {
-            grid-template-columns: 1fr;
-            max-height: 70vh;
-            overflow-y: auto;
-          }
-        }
-        
-        .modal-col-details {
-          border-right: 1px solid #e2e8f0;
-          padding-right: 12px;
-        }
-        @media (max-width: 768px) {
-          .modal-col-details {
-            border-right: none;
-            padding-right: 0;
-            border-bottom: 1px solid #e2e8f0;
-            padding-bottom: 20px;
-          }
-        }
-        
-        .modal-col-details h4, .modal-col-stock h4 {
-          margin: 0 0 14px 0;
-          font-size: 12px;
-          text-transform: uppercase;
-          color: #475569;
-          letter-spacing: 0.04em;
-          font-weight: 700;
-          border-left: 3px solid var(--hw-orange);
-          padding-left: 8px;
-        }
-        
-        .modal-form {
-          display: flex;
-          flex-direction: column;
           gap: 12px;
         }
-        .modal-form .form-group {
+        .cr-modal-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--hw-charcoal); }
+        .cr-modal-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--hw-steel); }
+        .modal-x { font-size: 24px; color: var(--hw-steel); line-height: 1; }
+        .cr-modal-body { padding: 20px 22px; overflow-y: auto; }
+        .cr-modal-foot {
+          padding: 14px 22px;
+          border-top: 1px solid var(--hw-border);
+          background: var(--hw-bg-light);
           display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-        .modal-form .form-group label {
-          font-size: 11px;
-          font-weight: 700;
-          text-transform: uppercase;
-          color: #64748b;
-        }
-        
-        .form-row {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 12px;
-        }
-        
-        .stock-breakdown-list {
-          border: 1px solid #e2e8f0;
-          border-radius: 4px;
-          max-height: 150px;
-          overflow-y: auto;
-          margin-bottom: 18px;
-        }
-        .breakdown-table {
-          width: 100%;
-          font-size: 11px;
-          border-collapse: collapse;
-        }
-        .breakdown-table th {
-          background-color: #f8fafc;
-          padding: 6px 10px;
-          font-weight: 700;
-          border-bottom: 1px solid #e2e8f0;
-          text-align: left;
-        }
-        .breakdown-table td {
-          padding: 6px 10px;
-          border-bottom: 1px solid #f1f5f9;
-        }
-        .breakdown-table tr.inactive-row {
-          color: #94a3b8;
-        }
-        .location-lbl {
-          font-size: 10px;
-          color: #94a3b8;
-          font-style: italic;
-        }
-        
-        .modal-quick-movement {
-          background-color: #f8fafc;
-          border: 1px dashed #cbd5e1;
-          border-radius: 6px;
-          padding: 12px;
-        }
-        .modal-quick-movement h4 {
-          margin: 0 0 10px 0;
-          font-size: 11px;
-          border-left: 3px solid var(--hw-steel);
-        }
-        .quick-move-form {
-          display: flex;
-          flex-direction: column;
+          justify-content: flex-end;
           gap: 10px;
         }
-        .quick-move-form label {
-          font-size: 10px;
-          font-weight: 700;
-          color: #64748b;
-          text-transform: uppercase;
-        }
-        .quick-move-form .form-group {
+
+        /* Decom options */
+        .decom-lead { margin: 0 0 14px; font-size: 13.5px; color: var(--hw-steel); line-height: 1.5; }
+        .decom-options { display: flex; flex-direction: column; gap: 10px; }
+        .decom-option {
+          padding: 14px 16px;
+          border-radius: 11px;
+          border: 1.5px solid var(--hw-border);
+          background: var(--hw-bg-light);
+          text-align: left;
           display: flex;
           flex-direction: column;
           gap: 4px;
         }
-        .btn-log-movement {
-          width: 100%;
-          background-color: var(--hw-steel) !important;
-          color: white !important;
-          padding: 8px !important;
-          font-size: 12px !important;
-          font-weight: 700 !important;
-        }
-        .btn-log-movement:hover {
-          background-color: var(--hw-charcoal) !important;
-        }
-        .btn-log-movement:disabled {
-          background-color: #cbd5e1 !important;
-          cursor: not-allowed;
-        }
+        .decom-option strong { font-size: 14px; color: var(--hw-charcoal); }
+        .decom-option span { font-size: 12.5px; color: var(--hw-steel); line-height: 1.45; }
+        .decom-option.is-safe:hover { border-color: var(--rpk-plum); background: var(--rpk-plum-soft); }
+        .decom-option.is-wipe:hover { border-color: #dc2626; background: #fef2f2; }
+        :global(.dark-theme) .decom-option.is-wipe:hover { background: rgba(220, 38, 38, 0.16); }
 
-        .modal-actions {
-          margin-top: 10px;
-          display: flex;
-          justify-content: flex-end;
+        .decom-confirm-box {
+          padding: 16px;
+          border-radius: 11px;
+          border: 1px solid var(--rpk-plum);
+          background: var(--rpk-plum-soft);
         }
-        
-        .modal-footer-close {
-          background-color: #f8fafc;
-          padding: 12px 20px;
-          display: flex;
-          justify-content: flex-end;
-          border-top: 1px solid #e2e8f0;
+        .decom-confirm-box.is-wipe { border-color: #dc2626; background: #fef2f2; }
+        :global(.dark-theme) .decom-confirm-box.is-wipe { background: rgba(220, 38, 38, 0.16); }
+        .decom-confirm-box strong { display: block; font-size: 14px; color: var(--hw-charcoal); margin-bottom: 6px; }
+        .decom-confirm-box p { margin: 0; font-size: 13px; color: var(--hw-steel); line-height: 1.5; }
+
+        /* Manage Split */
+        .manage-split {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 22px;
+          padding: 20px 22px;
+          overflow-y: auto;
         }
-        .btn-export-csv {
-          background-color: var(--hw-blue) !important;
-          color: white !important;
-          font-size: 11px !important;
-          font-weight: 700 !important;
-          padding: 8px 12px !important;
-          border-radius: 4px !important;
-          cursor: pointer;
-          border: none !important;
-          text-transform: uppercase;
-          transition: background 0.2s ease !important;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-        }
-        .btn-export-csv:hover {
-          background-color: #025a87 !important;
-        }
-        .btn-cancel {
-          background-color: #e2e8f0 !important;
-          color: #475569 !important;
-          padding: 6px 12px !important;
-        }
-        .btn-cancel:hover {
-          background-color: #cbd5e1 !important;
-        }
-        .btn-save {
-          background-color: var(--hw-orange) !important;
+        @media (max-width: 760px) { .manage-split { grid-template-columns: 1fr; } }
+        .manage-col h4 { margin: 0 0 12px; font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--hw-steel); }
+        .manage-form { display: flex; flex-direction: column; gap: 12px; }
+        .field-block { display: flex; flex-direction: column; gap: 5px; }
+        .field-block label { font-size: 12px; font-weight: 600; color: var(--hw-steel); }
+        .field-block input, .field-block select {
           width: 100%;
+          height: 38px;
+          padding: 0 11px !important;
+          border-radius: 8px !important;
+          border: 1.5px solid var(--hw-border) !important;
+          background: var(--hw-panel-bg) !important;
+          color: var(--hw-charcoal) !important;
+          font-size: 13.5px !important;
+          box-sizing: border-box;
         }
-        .modal-message {
-          padding: 8px 12px;
-          border-radius: 4px;
-          font-size: 11px;
+        .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .unit-seg {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          padding: 2px;
+          border-radius: 8px;
+          background: var(--hw-bg);
+          border: 1px solid var(--hw-border);
+          gap: 2px;
+          height: 38px;
+          box-sizing: border-box;
+        }
+        .seg-btn { border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--hw-steel); }
+        .seg-btn.is-active { background: var(--hw-panel-bg); color: var(--rpk-accent-text); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .seg-btn.is-in { background: #059669; color: #ffffff; }
+        .seg-btn.is-out { background: var(--rpk-berry); color: #ffffff; }
+
+        .margin-strip {
+          padding: 8px 11px;
+          border-radius: 8px;
+          display: flex;
+          justify-content: space-between;
+          font-size: 12.5px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+        }
+        .margin-strip.is-pos { background: #ecfdf5; color: #047857; }
+        .margin-strip.is-neg { background: #fef2f2; color: #b91c1c; }
+        :global(.dark-theme) .margin-strip.is-pos { background: rgba(5, 150, 105, 0.18); color: #34d399; }
+        :global(.dark-theme) .margin-strip.is-neg { background: rgba(220, 38, 38, 0.2); color: #fca5a5; }
+
+        .dist-box {
+          border: 1px solid var(--hw-border);
+          border-radius: 10px;
+          max-height: 210px;
+          overflow-y: auto;
+          margin-bottom: 14px;
+        }
+        .dist-note { margin: 0; padding: 16px; text-align: center; font-size: 12.5px; color: var(--hw-steel); }
+        .dist-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        .dist-table th, .dist-table td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--hw-border); }
+        .dist-table th { background: var(--hw-bg-light); font-size: 10.5px; text-transform: uppercase; color: var(--hw-steel); position: sticky; top: 0; z-index: 1; }
+        .dist-table tbody tr:last-child td { border-bottom: none; }
+        .dist-loc { display: block; font-size: 11px; color: var(--hw-steel); }
+
+        .quick-move-card {
+          background: var(--hw-bg-light);
+          border: 1px solid var(--hw-border);
+          border-radius: 12px;
+          padding: 14px;
+        }
+        .quick-move-card h5 { margin: 0 0 10px; font-size: 12.5px; font-weight: 700; color: var(--hw-charcoal); }
+        .bx-note { font-size: 12px; color: var(--hw-steel); text-align: right; }
+
+        .w-full { width: 100%; }
+        .btn-modal-primary, .btn-modal-danger, .btn-modal-cancel, .btn-qm-in, .btn-qm-out {
+          height: 38px;
+          padding: 0 16px;
+          border-radius: 9px;
+          font-size: 13px;
           font-weight: 600;
         }
-        .modal-message.success {
-          background-color: #d1fae5;
-          color: #065f46;
-          border: 1px solid #10b981;
-        }
-        .modal-message.error {
-          background-color: #fee2e2;
-          color: #991b1b;
-          border: 1px solid #ef4444;
-        }
-        .loading-sub-text, .empty-sub-text {
-          font-size: 11px;
-          color: #94a3b8;
-          font-style: italic;
-          padding: 6px 0;
-        }
-
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
+        .btn-modal-primary { background: linear-gradient(135deg, var(--rpk-plum) 0%, var(--rpk-berry) 100%); color: #ffffff; }
+        .btn-modal-danger { background: #dc2626; color: #ffffff; }
+        .btn-modal-cancel { border: 1px solid var(--hw-border); background: var(--hw-panel-bg); color: var(--hw-charcoal); }
+        .btn-qm-in { background: #059669; color: #ffffff; }
+        .btn-qm-out { background: var(--rpk-berry); color: #ffffff; }
+        .btn-modal-primary:disabled, .btn-modal-danger:disabled, .btn-qm-in:disabled, .btn-qm-out:disabled { opacity: 0.55; cursor: not-allowed; }
       `}</style>
     </div>
   );
