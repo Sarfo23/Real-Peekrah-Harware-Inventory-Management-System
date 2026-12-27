@@ -1,21 +1,36 @@
 import React, { useState, useEffect } from 'react';
 
+const EyeIcon = ({ open }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {open ? (
+      <>
+        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+        <line x1="1" y1="1" x2="23" y2="23" />
+      </>
+    ) : (
+      <>
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+        <circle cx="12" cy="12" r="3" />
+      </>
+    )}
+  </svg>
+);
+
 /**
- * UserAdmin Component
- * Admin user management page restricted to SUPER_ADMIN.
- * Handles adding, removing, changing user roles, assigning allowed sections,
- * and monitoring user footprint logs.
+ * UserAdmin Component — Friendly Users & Access Workspace
+ * Restricted to SUPER_ADMIN: accounts & permissions, audit footprints, and personal credentials.
  */
 const UserAdmin = () => {
   const [users, setUsers] = useState([]);
   const [footprints, setFootprints] = useState([]);
-  const [activeSubTab, setActiveSubTab] = useState('accounts'); // 'accounts' or 'footprints'
+  const [activeSubTab, setActiveSubTab] = useState('accounts'); // 'accounts' | 'footprints' | 'profile'
   const [loading, setLoading] = useState(false);
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Form states
+  // Create user form states
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -25,22 +40,19 @@ const UserAdmin = () => {
   const [creating, setCreating] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  // Search/Filters for Footprints
+  // Delete confirmation modal
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Footprints filters
   const [filterAction, setFilterAction] = useState('ALL');
   const [searchLogs, setSearchLogs] = useState('');
 
-  // Get current logged in user from localStorage
   const currentUser = JSON.parse(localStorage.getItem('hims_user') || '{}');
 
-  // Profile management states
-  const [profileName, setProfileName] = useState(() => {
-    const cur = JSON.parse(localStorage.getItem('hims_user') || '{}');
-    return cur.name || '';
-  });
-  const [profileUsername, setProfileUsername] = useState(() => {
-    const cur = JSON.parse(localStorage.getItem('hims_user') || '{}');
-    return cur.username || '';
-  });
+  // Profile credentials
+  const [profileName, setProfileName] = useState(currentUser.name || '');
+  const [profileUsername, setProfileUsername] = useState(currentUser.username || '');
   const [profilePassword, setProfilePassword] = useState('');
   const [profileConfirmPassword, setProfileConfirmPassword] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
@@ -52,13 +64,11 @@ const UserAdmin = () => {
     try {
       const token = localStorage.getItem('hims_token');
       const res = await fetch('/api/users', {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        headers: { 'Authorization': `Bearer ${token}` }
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to fetch users');
-      setUsers(data);
+      setUsers(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -71,13 +81,11 @@ const UserAdmin = () => {
     try {
       const token = localStorage.getItem('hims_token');
       const res = await fetch('/api/footprints', {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        headers: { 'Authorization': `Bearer ${token}` }
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to fetch footprints');
-      setFootprints(data);
+      setFootprints(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -94,18 +102,17 @@ const UserAdmin = () => {
     e.preventDefault();
     setError('');
     setSuccess('');
-    setCreating(true);
 
     const allowedSections = [];
     if (allowedWarehouse) allowedSections.push('WAREHOUSE');
     if (allowedSales) allowedSections.push('SALES');
 
-    if (allowedSections.length === 0) {
-      setError('Please assign at least one allowed section (Warehouse or Sales).');
-      setCreating(false);
+    if (role === 'USER' && allowedSections.length === 0) {
+      setError('Assign at least one module (Warehouse or Sales) for a standard operator.');
       return;
     }
 
+    setCreating(true);
     try {
       const token = localStorage.getItem('hims_token');
       const res = await fetch('/api/users', {
@@ -114,18 +121,18 @@ const UserAdmin = () => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ 
-          name, 
-          username, 
-          password, 
+        body: JSON.stringify({
+          name: name.trim(),
+          username: username.trim(),
+          password,
           role,
-          allowedSections
+          allowedSections: allowedSections.length > 0 ? allowedSections : ['WAREHOUSE', 'SALES']
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to create user');
-      
-      setSuccess(`User "${name}" registered successfully!`);
+
+      setSuccess(`Account created for "${name.trim()}".`);
       setName('');
       setUsername('');
       setPassword('');
@@ -133,7 +140,7 @@ const UserAdmin = () => {
       setAllowedWarehouse(true);
       setAllowedSales(false);
       fetchUsers();
-      fetchFootprints(); // refresh footprint log
+      fetchFootprints();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -144,7 +151,6 @@ const UserAdmin = () => {
   const handleUpdatePrivileges = async (userId, targetUserRole, targetWarehouseFlag, targetSalesFlag) => {
     setError('');
     setSuccess('');
-    
     if (userId === currentUser.id) {
       setError('Super Admins cannot change their own privileges.');
       return;
@@ -155,7 +161,7 @@ const UserAdmin = () => {
     if (targetSalesFlag) allowedSections.push('SALES');
 
     if (allowedSections.length === 0) {
-      setError('A user must have at least one allowed section.');
+      setError('Each user must keep access to at least one module.');
       return;
     }
 
@@ -167,64 +173,58 @@ const UserAdmin = () => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           role: targetUserRole,
-          allowedSections 
+          allowedSections
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to update privileges');
 
-      setSuccess('User privileges and sections updated successfully.');
+      setSuccess('User role and module access updated.');
       fetchUsers();
-      fetchFootprints(); // refresh logs
+      fetchFootprints();
     } catch (err) {
       setError(err.message);
     }
   };
 
-  const handleDeleteUser = async (userId, userFullName) => {
+  const confirmDeleteUser = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     setError('');
     setSuccess('');
 
-    if (userId === currentUser.id) {
-      setError('Super Admins cannot delete their own accounts.');
-      return;
-    }
-
-    if (!window.confirm(`⚠️ WARNING: Are you sure you want to permanently delete user "${userFullName}"?`)) {
-      return;
-    }
-
     try {
       const token = localStorage.getItem('hims_token');
-      const res = await fetch(`/api/users/${userId}`, {
+      const res = await fetch(`/api/users/${deleteTarget.id}`, {
         method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        headers: { 'Authorization': `Bearer ${token}` }
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to delete user');
 
-      setSuccess(`User "${userFullName}" deleted successfully.`);
+      setSuccess(`Deleted account "${deleteTarget.name}".`);
+      setDeleteTarget(null);
       fetchUsers();
-      fetchFootprints(); // refresh logs
+      fetchFootprints();
     } catch (err) {
       setError(err.message);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
-  // Filter footprints
-  const filteredFootprints = footprints.filter(fp => {
+  const filteredFootprints = footprints.filter((fp) => {
     const matchesAction = filterAction === 'ALL' || fp.action_type === filterAction;
-    const searchLower = searchLogs.toLowerCase();
-    const matchesSearch = 
-      fp.user_name.toLowerCase().includes(searchLower) ||
-      fp.username.toLowerCase().includes(searchLower) ||
-      fp.details.toLowerCase().includes(searchLower) ||
-      fp.action_type.toLowerCase().includes(searchLower);
-
+    const q = searchLogs.toLowerCase();
+    const matchesSearch =
+      !q ||
+      (fp.user_name && fp.user_name.toLowerCase().includes(q)) ||
+      (fp.username && fp.username.toLowerCase().includes(q)) ||
+      (fp.details && fp.details.toLowerCase().includes(q)) ||
+      (fp.action_type && fp.action_type.toLowerCase().includes(q));
     return matchesAction && matchesSearch;
   });
 
@@ -237,17 +237,14 @@ const UserAdmin = () => {
       setError('Username is required.');
       return;
     }
-
     if (profileUsername.trim().toLowerCase() === 'superadmin') {
       setError('Username cannot be the default "superadmin".');
       return;
     }
-
     if (profilePassword && profilePassword.length < 6) {
       setError('Password must be at least 6 characters long.');
       return;
     }
-
     if (profilePassword && profilePassword !== profileConfirmPassword) {
       setError('Passwords do not match.');
       return;
@@ -269,25 +266,18 @@ const UserAdmin = () => {
         })
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to update credentials.');
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to update credentials.');
 
-      setSuccess('Your profile credentials have been updated successfully!');
-      
-      // Update local storage
+      setSuccess('Your credentials were updated. Refreshing session…');
       localStorage.setItem('hims_token', data.token);
       localStorage.setItem('hims_user', JSON.stringify(data.user));
-
-      // Reset password fields
       setProfilePassword('');
       setProfileConfirmPassword('');
 
-      // Reload window to sync welcome pill immediately
       setTimeout(() => {
         window.location.reload();
-      }, 1500);
+      }, 1200);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -296,248 +286,273 @@ const UserAdmin = () => {
   };
 
   return (
-    <div className="user-admin-wrapper">
-      {error && <div className="status-banner error-banner">⚠️ {error}</div>}
-      {success && <div className="status-banner success-banner">✅ {success}</div>}
-
-      {/* Sub tabs header */}
-      <div className="sub-tabs-header">
-        <button
-          className={`sub-tab-btn ${activeSubTab === 'accounts' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('accounts')}
-        >
-          👤 User Accounts & Permissions
-        </button>
-        <button
-          className={`sub-tab-btn ${activeSubTab === 'footprints' ? 'active' : ''}`}
-          onClick={() => {
-            setActiveSubTab('footprints');
-            fetchFootprints();
-          }}
-        >
-          👣 User Footprints & Audit Trail
-        </button>
-        <button
-          className={`sub-tab-btn ${activeSubTab === 'profile' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('profile')}
-        >
-          ⚙️ Manage My Credentials
-        </button>
+    <div className="ua-workspace">
+      {/* Sub-navigation Card */}
+      <div className="ua-tabs-bar">
+        <div className="ua-tabs" role="tablist" aria-label="User administration sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'accounts'}
+            className={`rpk-btn-plain ua-tab ${activeSubTab === 'accounts' ? 'is-active' : ''}`}
+            onClick={() => setActiveSubTab('accounts')}
+          >
+            <span>User Accounts</span>
+            {users.length > 0 && <span className="tab-count">{users.length}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'footprints'}
+            className={`rpk-btn-plain ua-tab ${activeSubTab === 'footprints' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveSubTab('footprints');
+              fetchFootprints();
+            }}
+          >
+            <span>Audit Footprints</span>
+            {footprints.length > 0 && <span className="tab-count">{footprints.length}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'profile'}
+            className={`rpk-btn-plain ua-tab ${activeSubTab === 'profile' ? 'is-active' : ''}`}
+            onClick={() => setActiveSubTab('profile')}
+          >
+            <span>My Credentials</span>
+          </button>
+        </div>
       </div>
 
+      {error && <div className="ua-feedback error" role="alert">{error}</div>}
+      {success && <div className="ua-feedback success" role="status">{success}</div>}
+
+      {/* Accounts Tab */}
       {activeSubTab === 'accounts' && (
-        <div className="user-admin-grid">
-          
-          {/* Left Column: Create User Form */}
-          <div className="user-form-panel">
-            <h4>Register New Operator</h4>
-            <form onSubmit={handleCreateUser} className="admin-form">
-              <div className="form-group">
-                <label>Full Name</label>
+        <div className="ua-grid">
+          <section className="ua-card accent-top" aria-label="Register new operator">
+            <div className="card-head">
+              <h3>Add Operator Account</h3>
+              <p>Create a login and choose which modules this staff member can access.</p>
+            </div>
+            <form onSubmit={handleCreateUser} className="ua-form">
+              <div className="field-block">
+                <label htmlFor="ua-name">Full Name</label>
                 <input
+                  id="ua-name"
                   type="text"
-                  placeholder="e.g. John Doe"
+                  placeholder="e.g. Ama Mensah"
                   value={name}
-                  onChange={e => setName(e.target.value)}
-                  required
-                />
-              </div>
-              
-              <div className="form-group">
-                <label>Username</label>
-                <input
-                  type="text"
-                  placeholder="e.g. johndoe"
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
+                  onChange={(e) => setName(e.target.value)}
                   required
                 />
               </div>
 
-              <div className="form-group">
-                <label>Password</label>
-                <div className="password-input-wrapper" style={{ position: 'relative' }}>
+              <div className="field-block">
+                <label htmlFor="ua-username">Username</label>
+                <input
+                  id="ua-username"
+                  type="text"
+                  placeholder="e.g. amensah"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  autoCapitalize="none"
+                  required
+                />
+              </div>
+
+              <div className="field-block">
+                <label htmlFor="ua-password">Password</label>
+                <div className="pw-wrap">
                   <input
+                    id="ua-password"
                     type={showPassword ? 'text' : 'password'}
                     placeholder="Minimum 6 characters"
                     value={password}
-                    onChange={e => setPassword(e.target.value)}
+                    onChange={(e) => setPassword(e.target.value)}
                     required
-                    style={{ paddingRight: '40px' }}
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '16px',
-                      color: showPassword ? 'var(--hw-orange, #f97316)' : '#94a3b8',
-                      opacity: showPassword ? 1 : 0.6,
-                      padding: '0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      outline: 'none',
-                      transition: 'color 0.2s, opacity 0.2s'
-                    }}
-                    title={showPassword ? 'Hide password' : 'Show password'}
+                    className="rpk-btn-plain pw-toggle"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
-                    👁️
+                    <EyeIcon open={showPassword} />
                   </button>
                 </div>
               </div>
 
-              <div className="form-group">
-                <label>User Role Assignment</label>
-                <select value={role} onChange={e => setRole(e.target.value)}>
+              <div className="field-block">
+                <label htmlFor="ua-role">Role</label>
+                <select id="ua-role" value={role} onChange={(e) => setRole(e.target.value)}>
                   <option value="USER">User (Standard Operator)</option>
-                  <option value="ADMIN">Admin (Inventory Manager)</option>
-                  <option value="SUPER_ADMIN">Super Admin (System Owner)</option>
+                  <option value="ADMIN">Admin (Supervisor)</option>
+                  <option value="SUPER_ADMIN">Super Admin (Owner)</option>
                 </select>
               </div>
 
-              <div className="form-group">
-                <label>Allowed Modules Access (For USER role)</label>
-                <div className="checkbox-options">
-                  <label className="checkbox-lbl">
-                    <input
-                      type="checkbox"
-                      checked={allowedWarehouse}
-                      onChange={e => setAllowedWarehouse(e.target.checked)}
-                    />
-                    Warehouse Section (Movements, Transfers, Catalog)
-                  </label>
-                  <label className="checkbox-lbl">
-                    <input
-                      type="checkbox"
-                      checked={allowedSales}
-                      onChange={e => setAllowedSales(e.target.checked)}
-                    />
-                    Sales Section (Dispatches & Profit Reports)
-                  </label>
+              {role === 'USER' && (
+                <div className="field-block">
+                  <label>Allowed Modules</label>
+                  <div className="module-checks">
+                    <label className={`module-check ${allowedWarehouse ? 'is-on' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={allowedWarehouse}
+                        onChange={(e) => setAllowedWarehouse(e.target.checked)}
+                      />
+                      <div>
+                        <strong>Warehouse</strong>
+                        <span>Movements, transfers, assets</span>
+                      </div>
+                    </label>
+                    <label className={`module-check ${allowedSales ? 'is-on' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={allowedSales}
+                        onChange={(e) => setAllowedSales(e.target.checked)}
+                      />
+                      <div>
+                        <strong>Sales Terminal</strong>
+                        <span>Customer orders &amp; reports</span>
+                      </div>
+                    </label>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <button type="submit" disabled={creating} className="submit-user-btn">
-                {creating ? 'Saving User...' : 'Add User Account'}
+              <button type="submit" disabled={creating} className="rpk-btn-plain btn-ua-submit">
+                {creating ? 'Creating Account…' : 'Create User Account'}
               </button>
             </form>
-          </div>
+          </section>
 
-          {/* Right Column: User list */}
-          <div className="users-list-panel">
-            <h4>Registered Accounts</h4>
-            {loading ? (
-              <div className="loading-spinner">Fetching active users...</div>
-            ) : (
-              <div className="table-responsive">
-                <table className="user-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Username</th>
-                      <th>Role</th>
-                      <th>Permissions</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map(u => {
-                      const sectionsList = u.allowed_sections ? u.allowed_sections.split(',') : [];
-                      const hasWarehouse = sectionsList.includes('WAREHOUSE');
-                      const hasSales = sectionsList.includes('SALES');
+          <section className="ua-card" aria-label="Registered accounts">
+            <div className="card-head">
+              <h3>Registered Accounts</h3>
+              <p>Adjust roles or toggle module access for standard operators.</p>
+            </div>
+            <div className="card-body-flush">
+              {loading ? (
+                <p className="state-note">Loading active accounts…</p>
+              ) : users.length === 0 ? (
+                <p className="state-note">No user accounts found.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="ua-table">
+                    <thead>
+                      <tr>
+                        <th>Account</th>
+                        <th>Role</th>
+                        <th>Access</th>
+                        <th style={{ textAlign: 'right' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {users.map((u) => {
+                        const sections = u.allowed_sections ? u.allowed_sections.split(',') : [];
+                        const hasWh = sections.includes('WAREHOUSE');
+                        const hasSales = sections.includes('SALES');
+                        const isSelf = u.id === currentUser.id;
+                        const initial = (u.name || u.username || 'U').charAt(0).toUpperCase();
 
-                      return (
-                        <tr key={u.id} className={u.id === currentUser.id ? 'current-user-row' : ''}>
-                          <td>
-                            <strong>{u.name}</strong>
-                            {u.id === currentUser.id && <span className="self-tag"> (You)</span>}
-                          </td>
-                          <td><code>{u.username}</code></td>
-                          <td>
-                            <select
-                              value={u.role}
-                              onChange={e => handleUpdatePrivileges(u.id, e.target.value, hasWarehouse, hasSales)}
-                              disabled={u.id === currentUser.id}
-                              className={`role-select ${u.role.toLowerCase()}`}
-                            >
-                              <option value="USER">USER</option>
-                              <option value="ADMIN">ADMIN</option>
-                              <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-                            </select>
-                          </td>
-                          <td>
-                            {u.role === 'USER' ? (
-                              <div className="row-permissions-checkboxes">
-                                <label className="chk-mini">
-                                  <input
-                                    type="checkbox"
-                                    checked={hasWarehouse}
-                                    onChange={e => handleUpdatePrivileges(u.id, u.role, e.target.checked, hasSales)}
-                                    disabled={u.id === currentUser.id}
-                                  />
-                                  Warehouse
-                                </label>
-                                <label className="chk-mini">
-                                  <input
-                                    type="checkbox"
-                                    checked={hasSales}
-                                    onChange={e => handleUpdatePrivileges(u.id, u.role, hasWarehouse, e.target.checked)}
-                                    disabled={u.id === currentUser.id}
-                                  />
-                                  Sales
-                                </label>
+                        return (
+                          <tr key={u.id} className={isSelf ? 'is-self' : ''}>
+                            <td>
+                              <div className="user-cell">
+                                <span className="avatar-chip">{initial}</span>
+                                <div>
+                                  <strong>
+                                    {u.name}
+                                    {isSelf && <span className="self-pill">You</span>}
+                                  </strong>
+                                  <span className="username-sub">@{u.username}</span>
+                                </div>
                               </div>
-                            ) : (
-                              <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 'bold' }}>FULL ACCESS</span>
-                            )}
-                          </td>
-                          <td>
-                            <button
-                              onClick={() => handleDeleteUser(u.id, u.name)}
-                              disabled={u.id === currentUser.id}
-                              className="delete-user-btn"
-                              title={u.id === currentUser.id ? 'You cannot delete yourself' : 'Delete account'}
-                            >
-                              🗑️ Delete
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
+                            </td>
+                            <td>
+                              <select
+                                value={u.role}
+                                onChange={(e) => handleUpdatePrivileges(u.id, e.target.value, hasWh, hasSales)}
+                                disabled={isSelf}
+                                className={`role-select is-${u.role.toLowerCase()}`}
+                                aria-label={`Role for ${u.name}`}
+                              >
+                                <option value="USER">USER</option>
+                                <option value="ADMIN">ADMIN</option>
+                                <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                              </select>
+                            </td>
+                            <td>
+                              {u.role === 'USER' ? (
+                                <div className="perm-toggles">
+                                  <label className="perm-chip">
+                                    <input
+                                      type="checkbox"
+                                      checked={hasWh}
+                                      onChange={(e) => handleUpdatePrivileges(u.id, u.role, e.target.checked, hasSales)}
+                                      disabled={isSelf}
+                                    />
+                                    <span>Warehouse</span>
+                                  </label>
+                                  <label className="perm-chip">
+                                    <input
+                                      type="checkbox"
+                                      checked={hasSales}
+                                      onChange={(e) => handleUpdatePrivileges(u.id, u.role, hasWh, e.target.checked)}
+                                      disabled={isSelf}
+                                    />
+                                    <span>Sales</span>
+                                  </label>
+                                </div>
+                              ) : (
+                                <span className="full-access-pill">Full Access</span>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                className="rpk-btn-plain btn-del-user"
+                                onClick={() => setDeleteTarget({ id: u.id, name: u.name })}
+                                disabled={isSelf}
+                                title={isSelf ? 'You cannot delete your own account' : 'Delete account'}
+                              >
+                                Remove
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
 
+      {/* Footprints Tab */}
       {activeSubTab === 'footprints' && (
-        <div className="footprints-logs-panel">
+        <section className="ua-card" aria-label="Audit footprints">
           <div className="logs-toolbar">
-            <div className="toolbar-left">
-              <h4>System Audit Trail Logs</h4>
-              <p>Footprints of login sessions and changes executed on the system catalog/ledger.</p>
+            <div>
+              <h3>System Audit Footprints</h3>
+              <p>Immutable log of sign-ins, stock actions, catalog updates, and privilege changes.</p>
             </div>
-            <div className="toolbar-actions">
+            <div className="logs-controls">
               <input
                 type="text"
-                placeholder="Search footprints details..."
+                placeholder="Search details or user…"
                 value={searchLogs}
-                onChange={e => setSearchLogs(e.target.value)}
+                onChange={(e) => setSearchLogs(e.target.value)}
                 className="logs-search"
               />
-              <select 
-                value={filterAction} 
-                onChange={e => setFilterAction(e.target.value)}
+              <select
+                value={filterAction}
+                onChange={(e) => setFilterAction(e.target.value)}
                 className="logs-filter"
               >
                 <option value="ALL">All Actions</option>
@@ -546,629 +561,478 @@ const UserAdmin = () => {
                 <option value="CREATE_PRODUCT">Product Creation</option>
                 <option value="STOCK_MOVEMENT">Stock Movement</option>
                 <option value="STOCK_TRANSFER">Stock Transfer</option>
-                <option value="BULK_IMPORT_MOVEMENTS">Bulk Movement Upload</option>
+                <option value="BULK_IMPORT_MOVEMENTS">Bulk Movements</option>
                 <option value="ROLE_CHANGE">Permission Updates</option>
-                <option value="CREATE_USER">User Registrations</option>
-                <option value="DELETE_USER">User Deletions</option>
+                <option value="CREATE_USER">User Created</option>
+                <option value="DELETE_USER">User Deleted</option>
               </select>
-              <button onClick={fetchFootprints} className="refresh-logs-btn">
-                🔄 Refresh Logs
+              <button type="button" onClick={fetchFootprints} className="rpk-btn-plain btn-refresh">
+                Refresh
               </button>
             </div>
           </div>
 
-          {loadingLogs ? (
-            <div className="loading-spinner">Querying footprints history...</div>
-          ) : (
-            <div className="table-responsive logs-table-container">
-              <table className="user-table logs-table">
-                <thead>
-                  <tr>
-                    <th>Timestamp</th>
-                    <th>Operator</th>
-                    <th>Action</th>
-                    <th>Activity Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredFootprints.map(fp => (
-                    <tr key={fp.id}>
-                      <td className="log-time-col">
-                        <code>{new Date(fp.timestamp).toLocaleString()}</code>
-                      </td>
-                      <td>
-                        <strong>{fp.user_name}</strong> <span className="subtle-user-text">({fp.username})</span>
-                      </td>
-                      <td>
-                        <span className={`log-badge badge-${fp.action_type.toLowerCase()}`}>
-                          {fp.action_type}
-                        </span>
-                      </td>
-                      <td className="log-details-col">{fp.details}</td>
-                    </tr>
-                  ))}
-                  {filteredFootprints.length === 0 && (
+          <div className="card-body-flush">
+            {loadingLogs ? (
+              <p className="state-note">Loading audit footprints…</p>
+            ) : filteredFootprints.length === 0 ? (
+              <p className="state-note">No footprint records match your filters.</p>
+            ) : (
+              <div className="table-wrap logs-scroll">
+                <table className="ua-table">
+                  <thead>
                     <tr>
-                      <td colSpan="4" className="no-logs-row">
-                        No user footprints found matching search parameters.
-                      </td>
+                      <th>Timestamp</th>
+                      <th>Operator</th>
+                      <th>Action</th>
+                      <th>Details</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                  </thead>
+                  <tbody>
+                    {filteredFootprints.map((fp) => (
+                      <tr key={fp.id}>
+                        <td className="time-col">{new Date(fp.timestamp).toLocaleString()}</td>
+                        <td>
+                          <strong>{fp.user_name}</strong>{' '}
+                          <span className="username-inline">@{fp.username}</span>
+                        </td>
+                        <td>
+                          <span className={`action-badge badge-${String(fp.action_type || '').toLowerCase()}`}>
+                            {fp.action_type}
+                          </span>
+                        </td>
+                        <td className="details-col">{fp.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
+      {/* Profile Credentials Tab */}
       {activeSubTab === 'profile' && (
-        <div className="profile-manager-panel" style={{ maxWidth: '500px', margin: '20px auto 0 auto' }}>
-          <div className="user-form-panel">
-            <h4>Update My Credentials</h4>
-            <p style={{ fontSize: '12px', color: '#64748b', marginBottom: '20px' }}>
-              Change your display name, system username, and password passcode. For security compliance, do not reuse default credentials.
-            </p>
-            <form onSubmit={handleUpdateProfile} className="admin-form">
-              <div className="form-group">
-                <label>Full Display Name</label>
+        <section className="ua-card accent-top profile-card" aria-label="Manage my credentials">
+          <div className="card-head">
+            <h3>My Credentials</h3>
+            <p>Update your display name, username, or password. Leave password blank to keep it unchanged.</p>
+          </div>
+          <form onSubmit={handleUpdateProfile} className="ua-form">
+            <div className="field-block">
+              <label htmlFor="prof-name">Display Name</label>
+              <input
+                id="prof-name"
+                type="text"
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                required
+                disabled={profileLoading}
+              />
+            </div>
+
+            <div className="field-block">
+              <label htmlFor="prof-user">Username</label>
+              <input
+                id="prof-user"
+                type="text"
+                value={profileUsername}
+                onChange={(e) => setProfileUsername(e.target.value)}
+                autoCapitalize="none"
+                required
+                disabled={profileLoading}
+              />
+            </div>
+
+            <div className="field-block">
+              <label htmlFor="prof-pw">New Password <span className="opt-tag">(optional)</span></label>
+              <div className="pw-wrap">
                 <input
-                  type="text"
-                  placeholder="e.g. Administrator Sarfo"
-                  value={profileName}
-                  onChange={e => setProfileName(e.target.value)}
-                  required
+                  id="prof-pw"
+                  type={showProfilePassword ? 'text' : 'password'}
+                  placeholder="At least 6 characters"
+                  value={profilePassword}
+                  onChange={(e) => setProfilePassword(e.target.value)}
                   disabled={profileLoading}
                 />
+                <button
+                  type="button"
+                  className="rpk-btn-plain pw-toggle"
+                  onClick={() => setShowProfilePassword((prev) => !prev)}
+                  aria-label={showProfilePassword ? 'Hide password' : 'Show password'}
+                >
+                  <EyeIcon open={showProfilePassword} />
+                </button>
               </div>
+            </div>
 
-              <div className="form-group">
-                <label>System Username</label>
-                <input
-                  type="text"
-                  placeholder="e.g. sarfo_admin"
-                  value={profileUsername}
-                  onChange={e => setProfileUsername(e.target.value)}
-                  required
-                  disabled={profileLoading}
-                />
-              </div>
+            <div className="field-block">
+              <label htmlFor="prof-pw2">Confirm New Password</label>
+              <input
+                id="prof-pw2"
+                type={showProfilePassword ? 'text' : 'password'}
+                placeholder="Repeat new password"
+                value={profileConfirmPassword}
+                onChange={(e) => setProfileConfirmPassword(e.target.value)}
+                disabled={profileLoading}
+              />
+            </div>
 
-              <div className="form-group">
-                <label>New Access Passcode (Optional)</label>
-                <div className="password-input-wrapper" style={{ position: 'relative' }}>
-                  <input
-                    type={showProfilePassword ? 'text' : 'password'}
-                    placeholder="Leave blank to keep current passcode"
-                    value={profilePassword}
-                    onChange={e => setProfilePassword(e.target.value)}
-                    disabled={profileLoading}
-                    style={{ paddingRight: '40px' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowProfilePassword(!showProfilePassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '16px',
-                      color: showProfilePassword ? 'var(--hw-orange, #f97316)' : '#94a3b8',
-                      opacity: showProfilePassword ? 1 : 0.6,
-                      padding: '0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      outline: 'none',
-                      transition: 'color 0.2s, opacity 0.2s'
-                    }}
-                    title={showProfilePassword ? 'Hide passcode' : 'Show passcode'}
-                  >
-                    👁️
-                  </button>
-                </div>
-              </div>
+            <button type="submit" disabled={profileLoading} className="rpk-btn-plain btn-ua-submit">
+              {profileLoading ? 'Saving Changes…' : 'Save Credentials'}
+            </button>
+          </form>
+        </section>
+      )}
 
-              <div className="form-group">
-                <label>Confirm New Access Passcode</label>
-                <div className="password-input-wrapper" style={{ position: 'relative' }}>
-                  <input
-                    type={showProfilePassword ? 'text' : 'password'}
-                    placeholder="Confirm new passcode"
-                    value={profileConfirmPassword}
-                    onChange={e => setProfileConfirmPassword(e.target.value)}
-                    disabled={profileLoading}
-                    style={{ paddingRight: '40px' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowProfilePassword(!showProfilePassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '16px',
-                      color: showProfilePassword ? 'var(--hw-orange, #f97316)' : '#94a3b8',
-                      opacity: showProfilePassword ? 1 : 0.6,
-                      padding: '0',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      outline: 'none',
-                      transition: 'color 0.2s, opacity 0.2s'
-                    }}
-                    title={showProfilePassword ? 'Hide passcode' : 'Show passcode'}
-                  >
-                    👁️
-                  </button>
-                </div>
-              </div>
-
-              <button type="submit" className="btn-submit" disabled={profileLoading} style={{ marginTop: '10px' }}>
-                {profileLoading ? 'Saving Credentials...' : 'Save Profile Changes'}
+      {/* Custom Delete User Modal */}
+      {deleteTarget && (
+        <div className="ua-modal-overlay" onClick={() => !deleting && setDeleteTarget(null)}>
+          <div className="ua-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="ua-del-title">
+            <div className="ua-modal-head">
+              <h3 id="ua-del-title">Remove User Account</h3>
+              <button type="button" className="rpk-btn-plain modal-x" onClick={() => setDeleteTarget(null)} disabled={deleting} aria-label="Close">&times;</button>
+            </div>
+            <div className="ua-modal-body">
+              <p>
+                Permanently remove <strong>{deleteTarget.name}</strong>? They will lose access to HIMS immediately.
+              </p>
+            </div>
+            <div className="ua-modal-foot">
+              <button type="button" className="rpk-btn-plain btn-modal-cancel" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+                Cancel
               </button>
-            </form>
+              <button type="button" className="rpk-btn-plain btn-modal-danger" onClick={confirmDeleteUser} disabled={deleting}>
+                {deleting ? 'Removing…' : 'Remove Account'}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       <style jsx>{`
-        .user-admin-wrapper {
-          display: flex;
-          flex-direction: column;
-          gap: 20px;
-          animation: fadeIn 0.2s ease-out;
-          max-width: 100%;
-          min-width: 0;
-          box-sizing: border-box;
-        }
+        .ua-workspace { display: flex; flex-direction: column; gap: 18px; width: 100%; min-width: 0; }
 
-        .sub-tabs-header {
-          display: flex;
-          gap: 5px;
-          border-bottom: 2px solid var(--hw-border);
-          padding-bottom: 2px;
+        .ua-tabs-bar {
+          background: var(--hw-panel-bg);
+          border: 1px solid var(--hw-border);
+          border-radius: 12px;
+          padding: 0 12px;
+          box-shadow: var(--hw-shadow);
         }
-
-        .sub-tab-btn {
-          background: transparent !important;
-          border: none !important;
-          border-radius: var(--hw-radius) var(--hw-radius) 0 0 !important;
-          padding: 10px 16px !important;
-          font-size: 13px !important;
-          font-weight: 700 !important;
-          color: var(--hw-steel) !important;
-          cursor: pointer;
-          transition: all 0.15s;
-          border-bottom: 3px solid transparent !important;
-        }
-
-        .sub-tab-btn:hover {
-          color: var(--hw-orange) !important;
-          background-color: var(--hw-bg-light) !important;
-        }
-
-        .sub-tab-btn.active {
-          color: var(--hw-orange) !important;
-          border-bottom-color: var(--hw-orange) !important;
-          background-color: var(--hw-bg-light) !important;
-        }
-
-        @media (max-width: 768px) {
-          .sub-tabs-header {
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 8px;
-            border-bottom: none;
-            padding-bottom: 8px;
-          }
-          .sub-tab-btn {
-            flex: 0 1 auto;
-            border: 1px solid var(--hw-border) !important;
-            border-radius: 4px !important;
-            padding: 8px 12px !important;
-            background-color: var(--hw-panel-bg) !important;
-            white-space: nowrap;
-          }
-          .sub-tab-btn.active {
-            background-color: var(--hw-orange) !important;
-            color: white !important;
-            border-color: var(--hw-orange) !important;
-          }
-          .table-responsive {
-            max-width: 100% !important;
-            display: block !important;
-            -webkit-overflow-scrolling: touch !important;
-            box-sizing: border-box !important;
-          }
-          .logs-table-container {
-            overflow-x: auto !important;
-            max-width: 100% !important;
-            display: block !important;
-            -webkit-overflow-scrolling: touch !important;
-            box-sizing: border-box !important;
-          }
-        }
-
-        .user-admin-grid {
-          display: grid;
-          grid-template-columns: 1fr;
-          gap: 25px;
-        }
-
-        .status-banner {
-          padding: 12px;
-          border-radius: 4px;
+        .ua-tabs { display: flex; gap: 4px; overflow-x: auto; }
+        .ua-tab {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          padding: 13px 14px;
           font-size: 13px;
-          font-weight: 700;
+          font-weight: 600;
+          color: var(--hw-steel);
+          border-bottom: 2px solid transparent;
+          white-space: nowrap;
         }
-
-        .error-banner {
-          background-color: rgba(239, 68, 68, 0.1);
-          color: var(--hw-red, #ef4444);
-          border: 1px solid var(--hw-red, #ef4444);
+        .ua-tab:hover { color: var(--hw-charcoal); }
+        .ua-tab.is-active { color: var(--rpk-accent-text); border-bottom-color: var(--rpk-berry); }
+        .tab-count {
+          font-size: 11px;
+          padding: 1px 7px;
+          border-radius: 999px;
+          background: var(--hw-bg);
+          color: var(--hw-steel);
         }
+        .ua-tab.is-active .tab-count { background: var(--rpk-berry-soft); color: var(--rpk-berry); }
+        :global(.dark-theme) .ua-tab.is-active .tab-count { color: #f48cb0; }
 
-        .success-banner {
-          background-color: rgba(34, 197, 94, 0.1);
-          color: var(--hw-green, #22c55e);
-          border: 1px solid var(--hw-green, #22c55e);
+        .ua-feedback {
+          padding: 11px 14px;
+          border-radius: 10px;
+          font-size: 13px;
+          font-weight: 500;
         }
+        .ua-feedback.success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+        .ua-feedback.error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+        :global(.dark-theme) .ua-feedback.success { background: rgba(5, 150, 105, 0.18); color: #a7f3d0; border-color: rgba(16, 185, 129, 0.35); }
+        :global(.dark-theme) .ua-feedback.error { background: rgba(220, 38, 38, 0.18); color: #fecaca; border-color: rgba(239, 68, 68, 0.35); }
 
-        h4 {
-          margin: 0 0 15px 0;
-          font-size: 14px;
-          font-weight: 800;
-          color: var(--hw-slate-dark);
-          text-transform: uppercase;
-          letter-spacing: 0.03em;
-          border-bottom: 2px solid var(--hw-border);
-          padding-bottom: 8px;
+        .ua-grid {
+          display: grid;
+          grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+          gap: 20px;
+          align-items: start;
         }
+        @media (max-width: 1080px) { .ua-grid { grid-template-columns: 1fr; } }
 
-        .user-form-panel, .users-list-panel, .footprints-logs-panel {
-          background-color: var(--hw-bg-light);
+        .ua-card {
+          background: var(--hw-panel-bg);
           border: 1px solid var(--hw-border);
-          border-radius: 6px;
-          padding: 20px;
-          max-width: 100%;
+          border-radius: 16px;
+          box-shadow: var(--hw-shadow);
+          overflow: hidden;
           min-width: 0;
+        }
+        .ua-card.accent-top::before {
+          content: '';
+          display: block;
+          height: 3px;
+          width: 100%;
+          background: linear-gradient(90deg, var(--rpk-plum) 0%, var(--rpk-berry) 100%);
+        }
+        .profile-card { width: 100%; max-width: 520px; margin: 4px auto 0; }
+
+        .card-head { padding: 20px 22px; border-bottom: 1px solid var(--hw-border); }
+        .card-head h3, .logs-toolbar h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--hw-charcoal); }
+        .card-head p, .logs-toolbar p { margin: 3px 0 0; font-size: 12.5px; color: var(--hw-steel); }
+        .card-body-flush { padding: 14px 18px 18px; }
+
+        .ua-form { padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 15px; }
+        .field-block { display: flex; flex-direction: column; gap: 6px; }
+        .field-block label { font-size: 12px; font-weight: 600; color: var(--hw-steel); }
+        .opt-tag { font-weight: 400; opacity: 0.78; }
+        .field-block input, .field-block select {
+          width: 100%;
+          height: 42px;
+          padding: 0 12px !important;
+          border-radius: 9px !important;
+          border: 1.5px solid var(--hw-border) !important;
+          background: var(--hw-panel-bg) !important;
+          color: var(--hw-charcoal) !important;
+          font-size: 14px !important;
           box-sizing: border-box;
         }
-
-        @media (max-width: 768px) {
-          .user-form-panel, .users-list-panel, .footprints-logs-panel {
-            padding: 12px !important;
-            max-width: 100% !important;
-            min-width: 0 !important;
-            box-sizing: border-box !important;
-          }
-        }
-
-        .admin-form {
-          display: flex;
-          flex-direction: column;
-          gap: 15px;
-        }
-
-        .form-group {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-
-        .form-group label {
-          font-size: 11px;
-          font-weight: 700;
+        .pw-wrap { position: relative; display: flex; align-items: center; }
+        .pw-wrap input { padding-right: 42px !important; }
+        .pw-toggle {
+          position: absolute;
+          right: 6px;
+          width: 32px;
+          height: 32px;
+          border-radius: 7px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           color: var(--hw-steel);
-          text-transform: uppercase;
-          letter-spacing: 0.02em;
         }
+        .pw-toggle:hover { background: var(--rpk-plum-soft); color: var(--rpk-accent-text); }
 
-        .form-group input, .form-group select {
-          padding: 8px 10px !important;
-          font-size: 13px !important;
-          background-color: var(--hw-panel-bg) !important;
-          border: 1px solid var(--hw-border) !important;
-          color: var(--hw-slate-dark) !important;
-          border-radius: 4px !important;
-        }
-
-        .checkbox-options {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          background-color: var(--hw-panel-bg);
-          padding: 10px;
-          border-radius: 4px;
-          border: 1px solid var(--hw-border);
-        }
-
-        .checkbox-lbl {
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--hw-slate-dark);
+        .module-checks { display: flex; flex-direction: column; gap: 8px; }
+        .module-check {
           display: flex;
           align-items: center;
-          gap: 8px;
+          gap: 10px;
+          padding: 10px 12px;
+          border-radius: 10px;
+          border: 1.5px solid var(--hw-border);
+          background: var(--hw-bg-light);
           cursor: pointer;
         }
+        .module-check.is-on { border-color: var(--rpk-plum); background: var(--rpk-plum-soft); }
+        :global(.dark-theme) .module-check.is-on { border-color: #d94c7a; background: rgba(176, 32, 80, 0.14); }
+        .module-check input { width: auto !important; height: auto !important; margin: 0; accent-color: var(--rpk-plum); }
+        .module-check strong { display: block; font-size: 13px; color: var(--hw-charcoal); }
+        .module-check span { display: block; font-size: 11.5px; color: var(--hw-steel); }
 
-        .submit-user-btn {
-          background-color: var(--hw-orange) !important;
-          color: white !important;
-          font-weight: 700 !important;
-          border: none !important;
-          padding: 10px !important;
-          font-size: 13px !important;
-          border-radius: 4px !important;
-          cursor: pointer;
-          text-transform: uppercase;
-          letter-spacing: 0.02em;
-          transition: background-color 0.2s;
-        }
-
-        .submit-user-btn:hover {
-          background-color: #ea580c !important;
-        }
-
-        .submit-user-btn:disabled {
-          background-color: var(--hw-border) !important;
-          color: var(--hw-steel) !important;
-          cursor: not-allowed;
-        }
-
-        /* User List table */
-        .table-responsive {
+        .btn-ua-submit {
+          height: 44px;
           width: 100%;
-          overflow-x: auto;
-        }
-
-        .user-table {
-          width: 100%;
-          min-width: 600px;
-          border-collapse: collapse;
-          text-align: left;
-        }
-
-        .user-table th {
-          font-size: 11px;
+          border-radius: 10px;
+          background: linear-gradient(135deg, var(--rpk-plum) 0%, #861a51 60%, var(--rpk-berry) 100%);
+          color: #ffffff;
+          font-size: 14px;
           font-weight: 700;
-          color: var(--hw-steel);
-          text-transform: uppercase;
-          padding: 10px;
-          border-bottom: 2px solid var(--hw-border);
+          box-shadow: 0 8px 18px -8px rgba(88, 24, 96, 0.55);
         }
+        .btn-ua-submit:disabled { opacity: 0.6; cursor: not-allowed; }
 
-        .user-table td {
-          padding: 12px 10px;
-          font-size: 13px;
-          border-bottom: 1px solid var(--hw-border);
-          color: var(--hw-slate-dark);
-        }
+        /* Table */
+        .table-wrap { overflow-x: auto; border: 1px solid var(--hw-border); border-radius: 10px; }
+        .logs-scroll { max-height: 480px; overflow-y: auto; }
+        .ua-table { width: 100%; border-collapse: collapse; min-width: 580px; font-size: 13px; }
+        .ua-table th, .ua-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--hw-border); vertical-align: middle; }
+        .ua-table th { background: var(--hw-bg-light); font-size: 11px; color: var(--hw-steel); text-transform: uppercase; letter-spacing: 0.04em; position: sticky; top: 0; z-index: 1; }
+        .ua-table tbody tr:last-child td { border-bottom: none; }
+        .ua-table tr.is-self { background: var(--rpk-plum-soft); }
+        :global(.dark-theme) .ua-table tr.is-self { background: rgba(176, 32, 80, 0.1); }
 
-        .current-user-row {
-          background-color: rgba(249, 115, 22, 0.03);
+        .user-cell { display: flex; align-items: center; gap: 10px; }
+        .avatar-chip {
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          background: linear-gradient(135deg, var(--rpk-plum) 0%, var(--rpk-berry) 100%);
+          color: #ffffff;
+          font-size: 12.5px;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
         }
-
-        .self-tag {
-          font-size: 10px;
-          color: var(--hw-orange);
-          font-weight: 800;
-        }
+        .user-cell strong { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--hw-charcoal); }
+        .self-pill { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--rpk-berry); color: #ffffff; }
+        .username-sub { display: block; font-size: 11.5px; color: var(--hw-steel); }
+        .username-inline { font-size: 11.5px; color: var(--hw-steel); }
 
         .role-select {
-          font-size: 11px !important;
-          font-weight: 800 !important;
-          padding: 4px 8px !important;
-          border-radius: 4px !important;
-          border: 1px solid var(--hw-border) !important;
-          background-color: var(--hw-panel-bg) !important;
-          color: var(--hw-slate-dark) !important;
+          height: 32px;
+          padding: 0 8px !important;
+          border-radius: 7px !important;
+          font-size: 11.5px !important;
+          font-weight: 700 !important;
+        }
+        .role-select.is-super_admin { border-color: var(--rpk-berry) !important; color: var(--rpk-berry) !important; }
+        .role-select.is-admin { border-color: var(--rpk-plum) !important; color: var(--rpk-accent-text) !important; }
+
+        .perm-toggles { display: flex; gap: 8px; flex-wrap: wrap; }
+        .perm-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 12px;
+          color: var(--hw-charcoal);
           cursor: pointer;
         }
-
-        .role-select.super_admin {
-          border-color: var(--hw-orange) !important;
-          color: var(--hw-orange) !important;
-        }
-
-        .role-select.admin {
-          border-color: var(--hw-blue) !important;
-          color: var(--hw-blue) !important;
-        }
-
-        .row-permissions-checkboxes {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .chk-mini {
+        .perm-chip input { margin: 0; accent-color: var(--rpk-plum); }
+        .full-access-pill {
           font-size: 11px;
           font-weight: 600;
-          color: var(--hw-steel);
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          cursor: pointer;
+          padding: 3px 9px;
+          border-radius: 999px;
+          background: var(--rpk-plum-soft);
+          color: var(--rpk-accent-text);
         }
 
-        .delete-user-btn {
-          background: transparent !important;
-          border: 1px solid var(--hw-red, #ef4444) !important;
-          color: var(--hw-red, #ef4444) !important;
-          font-size: 11px !important;
-          font-weight: 700 !important;
-          padding: 4px 8px !important;
-          border-radius: 4px !important;
-          cursor: pointer;
-          transition: all 0.2s;
+        .btn-del-user {
+          height: 30px;
+          padding: 0 11px;
+          border-radius: 7px;
+          border: 1px solid #fecaca;
+          background: #fef2f2;
+          color: #b91c1c;
+          font-size: 12px;
+          font-weight: 600;
         }
+        .btn-del-user:hover:not(:disabled) { background: #dc2626; color: #ffffff; border-color: #dc2626; }
+        .btn-del-user:disabled { opacity: 0.4; cursor: not-allowed; }
+        :global(.dark-theme) .btn-del-user { background: rgba(220, 38, 38, 0.14); border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; }
 
-        .delete-user-btn:hover:not(:disabled) {
-          background-color: var(--hw-red, #ef4444) !important;
-          color: white !important;
-        }
-
-        .delete-user-btn:disabled {
-          opacity: 0.3;
-          cursor: not-allowed;
-          border-color: var(--hw-border) !important;
-          color: var(--hw-steel) !important;
-        }
-
-        /* Footprints Audit Trail */
+        /* Footprints Toolbar */
         .logs-toolbar {
+          padding: 18px 22px;
+          border-bottom: 1px solid var(--hw-border);
           display: flex;
           justify-content: space-between;
-          align-items: flex-start;
-          flex-wrap: wrap;
-          gap: 15px;
-          border-bottom: 2px solid var(--hw-border);
-          padding-bottom: 12px;
-          margin-bottom: 15px;
-        }
-
-        @media (max-width: 768px) {
-          .logs-toolbar {
-            flex-direction: column;
-            align-items: stretch;
-            text-align: center;
-          }
-          .toolbar-actions {
-            justify-content: center;
-            width: 100%;
-          }
-          .logs-search {
-            width: 100% !important;
-          }
-        }
-
-        .toolbar-left h4 {
-          border-bottom: none !important;
-          margin-bottom: 2px !important;
-          padding-bottom: 0 !important;
-        }
-
-        .toolbar-left p {
-          font-size: 11px;
-          color: var(--hw-steel);
-          margin: 0;
-        }
-
-        .toolbar-actions {
-          display: flex;
-          gap: 8px;
           align-items: center;
+          gap: 14px;
           flex-wrap: wrap;
         }
-
+        .logs-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
         .logs-search, .logs-filter {
-          padding: 6px 10px !important;
-          font-size: 12px !important;
-          background-color: var(--hw-panel-bg) !important;
+          height: 36px;
+          padding: 0 11px !important;
+          border-radius: 8px !important;
           border: 1px solid var(--hw-border) !important;
-          color: var(--hw-slate-dark) !important;
-          border-radius: 4px !important;
+          background: var(--hw-bg-light) !important;
+          color: var(--hw-charcoal) !important;
+          font-size: 12.5px !important;
         }
-
-        .logs-search {
-          width: 200px;
+        .logs-search { width: 200px; }
+        .btn-refresh {
+          height: 36px;
+          padding: 0 14px;
+          border-radius: 8px;
+          background: var(--rpk-plum);
+          color: #ffffff;
+          font-size: 12.5px;
+          font-weight: 600;
         }
+        .btn-refresh:hover { background: var(--rpk-berry); }
 
-        .refresh-logs-btn {
-          background-color: var(--hw-steel) !important;
-          color: white !important;
-          font-weight: 700 !important;
-          border: none !important;
-          padding: 6px 12px !important;
-          font-size: 12px !important;
-          border-radius: 4px !important;
-          cursor: pointer;
-          transition: background-color 0.2s;
-        }
-
-        .refresh-logs-btn:hover {
-          background-color: var(--hw-slate-dark) !important;
-        }
-
-        .logs-table-container {
-          max-height: 480px;
-          overflow-y: auto;
-          overflow-x: auto;
-          width: 100%;
-        }
-
-        .logs-table th {
-          position: sticky;
-          top: 0;
-          background-color: var(--hw-bg-light);
-          z-index: 10;
-        }
-
-        .log-time-col {
-          width: 170px;
-        }
-
-        .subtle-user-text {
-          font-weight: normal;
-          color: var(--hw-steel);
-          font-size: 11px;
-        }
-
-        .log-badge {
+        .time-col { font-size: 12px; color: var(--hw-steel); white-space: nowrap; }
+        .details-col { font-size: 12.5px; color: var(--hw-slate-dark); }
+        .action-badge {
           display: inline-block;
-          font-size: 9px;
-          font-weight: 800;
-          padding: 3px 6px;
-          border-radius: 4px;
-          letter-spacing: 0.03em;
-        }
-
-        .badge-login { background-color: rgba(34, 197, 94, 0.1); color: #22c55e; border: 1px solid #22c55e; }
-        .badge-logout { background-color: rgba(148, 163, 184, 0.1); color: #94a3b8; border: 1px solid #94a3b8; }
-        .badge-create_product { background-color: rgba(2, 132, 199, 0.1); color: #0284c7; border: 1px solid #0284c7; }
-        .badge-update_product { background-color: rgba(249, 115, 22, 0.1); color: #f97316; border: 1px solid #f97316; }
-        .badge-delete_product { background-color: rgba(239, 68, 68, 0.1); color: #ef4444; border: 1px solid #ef4444; }
-        .badge-stock_movement { background-color: rgba(168, 85, 247, 0.1); color: #a855f7; border: 1px solid #a855f7; }
-        .badge-stock_transfer { background-color: rgba(236, 72, 153, 0.1); color: #ec4899; border: 1px solid #ec4899; }
-        .badge-bulk_import_movements { background-color: rgba(16, 185, 129, 0.1); color: #10b981; border: 1px solid #10b981; }
-        .badge-role_change { background-color: rgba(234, 179, 8, 0.1); color: #eab308; border: 1px solid #eab308; }
-        .badge-create_user { background-color: rgba(6, 182, 212, 0.1); color: #06b6d4; border: 1px solid #06b6d4; }
-        .badge-delete_user { background-color: rgba(244, 63, 94, 0.1); color: #f43f5e; border: 1px solid #f43f5e; }
-
-        .log-details-col {
-          font-size: 12px !important;
-          color: var(--hw-slate-dark);
-        }
-
-        .no-logs-row {
-          padding: 30px;
-          text-align: center;
+          font-size: 10.5px;
+          font-weight: 700;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: var(--hw-bg);
           color: var(--hw-steel);
-          font-style: italic;
+          border: 1px solid var(--hw-border);
+          white-space: nowrap;
         }
+        .badge-login { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+        .badge-create_product, .badge-create_user { background: var(--rpk-plum-soft); color: var(--rpk-accent-text); border-color: transparent; }
+        .badge-stock_transfer, .badge-role_change { background: var(--rpk-berry-soft); color: var(--rpk-berry); border-color: #f4cad8; }
+        .badge-delete_product, .badge-delete_user { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+        :global(.dark-theme) .badge-login { background: rgba(5, 150, 105, 0.2); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+        :global(.dark-theme) .badge-stock_transfer, :global(.dark-theme) .badge-role_change { color: #f48cb0; border-color: rgba(217, 76, 122, 0.35); }
+        :global(.dark-theme) .badge-delete_product, :global(.dark-theme) .badge-delete_user { background: rgba(220, 38, 38, 0.2); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
 
-        .loading-spinner {
-          padding: 20px;
-          text-align: center;
-          color: var(--hw-steel);
-          font-style: italic;
+        .state-note { padding: 28px 16px; text-align: center; color: var(--hw-steel); font-size: 13px; margin: 0; }
+
+        /* Modal */
+        .ua-modal-overlay {
+          position: fixed;
+          inset: 0;
+          background: rgba(21, 7, 26, 0.55);
+          backdrop-filter: blur(5px);
+          z-index: 9999;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 16px;
+        }
+        .ua-modal {
+          width: 100%;
+          max-width: 420px;
+          background: var(--hw-panel-bg);
+          border: 1px solid var(--hw-border);
+          border-top: 3px solid #dc2626;
+          border-radius: 14px;
+          overflow: hidden;
+          box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.35);
+        }
+        .ua-modal-head {
+          padding: 16px 20px;
+          border-bottom: 1px solid var(--hw-border);
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+        .ua-modal-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; color: var(--hw-charcoal); }
+        .modal-x { font-size: 22px; color: var(--hw-steel); line-height: 1; }
+        .ua-modal-body { padding: 18px 20px; font-size: 13.5px; line-height: 1.5; color: var(--hw-steel); }
+        .ua-modal-body p { margin: 0; }
+        .ua-modal-foot {
+          padding: 14px 20px;
+          border-top: 1px solid var(--hw-border);
+          background: var(--hw-bg-light);
+          display: flex;
+          justify-content: flex-end;
+          gap: 10px;
+        }
+        .btn-modal-cancel {
+          height: 38px;
+          padding: 0 16px;
+          border-radius: 8px;
+          border: 1px solid var(--hw-border);
+          background: var(--hw-panel-bg);
+          color: var(--hw-charcoal);
           font-size: 13px;
+          font-weight: 600;
         }
-
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
+        .btn-modal-danger {
+          height: 38px;
+          padding: 0 16px;
+          border-radius: 8px;
+          background: #dc2626;
+          color: #ffffff;
+          font-size: 13px;
+          font-weight: 600;
         }
+        .btn-modal-danger:disabled { opacity: 0.6; cursor: not-allowed; }
       `}</style>
     </div>
   );

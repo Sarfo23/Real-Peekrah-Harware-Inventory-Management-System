@@ -847,6 +847,15 @@ function App() {
                     <span className="rpk-nav-icon"><Icon name="folder" size={17} /></span>
                     <span className="rpk-nav-text">Categories</span>
                   </button>
+                  <button
+                    type="button"
+                    className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'catalog' ? 'is-active' : ''}`}
+                    onClick={() => navigateTo('movement', 'catalog')}
+                    title="Catalog Registry"
+                  >
+                    <span className="rpk-nav-icon"><Icon name="warehouse" size={17} /></span>
+                    <span className="rpk-nav-text">Catalog Registry</span>
+                  </button>
                 </>
               )}
               {user && user.role !== 'USER' && (
@@ -1280,6 +1289,15 @@ function App() {
                       <Icon name="truck" size={14} /> Transfer
                     </button>
                   )}
+                  {hasAccess('WAREHOUSE') && (
+                    <button
+                      type="button"
+                      className={`operation-tab-btn ${activeOpTab === 'catalog' ? 'active' : ''}`}
+                      onClick={() => setActiveOpTab('catalog')}
+                    >
+                      <Icon name="warehouse" size={14} /> Catalog
+                    </button>
+                  )}
                   {user && user.role !== 'USER' && (
                     <button
                       type="button"
@@ -1326,68 +1344,38 @@ function App() {
                   key={`transfer-${refreshKey}`}
                   onTransferComplete={handleTransactionComplete}
                 />
+              ) : activeOpTab === 'category' ? (
+                <CategoryManager
+                  key={`categories-${refreshKey}`}
+                  onCategoryAdded={handleTransactionComplete}
+                />
+              ) : activeOpTab === 'locations' && user && user.role !== 'USER' ? (
+                <LocationManager
+                  key={`locations-${refreshKey}`}
+                  onLocationAdded={handleTransactionComplete}
+                />
+              ) : activeOpTab === 'bulk' && user && user.role !== 'USER' ? (
+                <BulkImporter
+                  key={`bulk-${refreshKey}`}
+                  onImportComplete={handleTransactionComplete}
+                />
+              ) : activeOpTab === 'users' && user && user.role === 'SUPER_ADMIN' ? (
+                <UserAdmin key={`users-${refreshKey}`} />
               ) : (
-                <div className="movement-widescreen-grid">
-                  <div className="movement-col-left">
-                    <div className="hardware-panel category-accent full-height-panel">
-                      <div className="panel-heading">
-                        <div className="panel-indicator"></div>
-                        <div>
-                          <h2>Active Hardware Registry Reference</h2>
-                          <p>Visual status of registered asset quantities, unit costs, and warehouses</p>
-                        </div>
-                      </div>
-                      <div className="panel-body">
-                        <ProductInventoryList
-                          key={`registry-${refreshKey}`}
-                          preselectedProductId={preselectedProductId}
-                          onClearPreselected={() => setPreselectedProductId(null)}
-                        />
-                      </div>
+                <div className="hardware-panel category-accent">
+                  <div className="panel-heading">
+                    <div className="panel-indicator"></div>
+                    <div>
+                      <h2>Active Hardware Registry Reference</h2>
+                      <p>Search, filter, export, manage, or decommission registered hardware assets</p>
                     </div>
                   </div>
-
-                  <div className="movement-col-right">
-                    <div className="hardware-panel primary-accent operation-tabs-panel">
-                      <div className="panel-body large-padding">
-                        {activeOpTab === 'category' && (
-                          <div className="tab-content-wrapper">
-                            <div className="tab-intro">
-                              <h3>Structural Category Matrix</h3>
-                              <p>Configure hierarchical category tree to segregate hardware assets.</p>
-                            </div>
-                            <CategoryManager onCategoryAdded={handleTransactionComplete} />
-                          </div>
-                        )}
-                        {activeOpTab === 'locations' && (
-                          <div className="tab-content-wrapper">
-                            <div className="tab-intro">
-                              <h3>Facility Control Center</h3>
-                              <p>Register and manage retail shops (sales) and storage warehouses (replenishment).</p>
-                            </div>
-                            <LocationManager key={`locations-${refreshKey}`} onLocationAdded={handleTransactionComplete} />
-                          </div>
-                        )}
-                        {activeOpTab === 'bulk' && (
-                          <div className="tab-content-wrapper">
-                            <div className="tab-intro">
-                              <h3>Bulk Spreadsheet Import</h3>
-                              <p>Import catalog products or log batch stock movements in bulk using Excel or CSV templates.</p>
-                            </div>
-                            <BulkImporter onImportComplete={handleTransactionComplete} />
-                          </div>
-                        )}
-                        {activeOpTab === 'users' && user && user.role === 'SUPER_ADMIN' && (
-                          <div className="tab-content-wrapper">
-                            <div className="tab-intro">
-                              <h3>User Account Administration</h3>
-                              <p>Manage registered system operators, assign access privileges, and edit security roles.</p>
-                            </div>
-                            <UserAdmin />
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                  <div className="panel-body">
+                    <ProductInventoryList
+                      key={`registry-${refreshKey}`}
+                      preselectedProductId={preselectedProductId}
+                      onClearPreselected={() => setPreselectedProductId(null)}
+                    />
                   </div>
                 </div>
               )}
