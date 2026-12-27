@@ -1,27 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import logo from '../assets/Logo.png';
 
-// Deterministic ambient telemetry particles (defined outside render to prevent jitter)
-const TELEMETRY_PARTICLES = [
-  { id: 1, left: '8%', top: '18%', size: 3, duration: 14, delay: 0, tone: 'orange' },
-  { id: 2, left: '19%', top: '76%', size: 2, duration: 18, delay: -4, tone: 'cyan' },
-  { id: 3, left: '31%', top: '28%', size: 2, duration: 16, delay: -7, tone: 'cyan' },
-  { id: 4, left: '44%', top: '84%', size: 3, duration: 20, delay: -2, tone: 'orange' },
-  { id: 5, left: '58%', top: '14%', size: 2, duration: 15, delay: -9, tone: 'cyan' },
-  { id: 6, left: '72%', top: '68%', size: 3, duration: 19, delay: -5, tone: 'orange' },
-  { id: 7, left: '84%', top: '24%', size: 2, duration: 17, delay: -11, tone: 'cyan' },
-  { id: 8, left: '91%', top: '79%', size: 3, duration: 13, delay: -3, tone: 'orange' },
-  { id: 9, left: '14%', top: '48%', size: 2, duration: 21, delay: -8, tone: 'cyan' },
-  { id: 10, left: '66%', top: '41%', size: 2, duration: 16, delay: -6, tone: 'orange' },
-  { id: 11, left: '80%', top: '53%', size: 2, duration: 22, delay: -13, tone: 'cyan' },
-  { id: 12, left: '26%', top: '62%', size: 3, duration: 17, delay: -1, tone: 'orange' }
-];
-
 /**
  * Login Component
- * Animated industrial-hardware aesthetic login portal.
- * Features animated blueprint grid, drifting ambient orbs, cursor spotlight,
- * orbital logo ring, tactile focus micro-interactions, error shake, and unlock transition.
+ * Brand-aligned split-screen authentication portal for Real Peekrah Company Limited (HIMS).
+ * Features a deep plum/crimson-berry showcase panel echoing Logo.png and a crisp white sign-in surface.
  */
 const Login = ({ onLoginSuccess }) => {
   const [username, setUsername] = useState('');
@@ -29,12 +12,11 @@ const Login = ({ onLoginSuccess }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [activeField, setActiveField] = useState(null);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [authSuccess, setAuthSuccess] = useState(false);
   const [shakeCount, setShakeCount] = useState(0);
   const [isShaking, setIsShaking] = useState(false);
 
-  const wrapperRef = useRef(null);
   const successTimerRef = useRef(null);
   const shakeTimerRef = useRef(null);
 
@@ -45,35 +27,31 @@ const Login = ({ onLoginSuccess }) => {
     };
   }, []);
 
-  const handleMouseMove = (e) => {
-    const el = wrapperRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    el.style.setProperty('--mx', `${x}px`);
-    el.style.setProperty('--my', `${y}px`);
-    el.style.setProperty('--spot-opacity', '1');
-  };
-
-  const handleMouseLeave = () => {
-    const el = wrapperRef.current;
-    if (!el) return;
-    el.style.setProperty('--spot-opacity', '0');
-  };
-
   const triggerErrorShake = () => {
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     setShakeCount((c) => c + 1);
     setIsShaking(true);
     shakeTimerRef.current = setTimeout(() => {
       setIsShaking(false);
-    }, 460);
+    }, 420);
+  };
+
+  const handlePasswordKeyEvent = (e) => {
+    if (typeof e.getModifierState === 'function') {
+      setCapsLockOn(e.getModifierState('CapsLock'));
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (loading || authSuccess) return;
+
+    const cleanUsername = username.trim();
+    if (!cleanUsername || !password) {
+      setError('Please enter both your username and password.');
+      triggerErrorShake();
+      return;
+    }
 
     setError('');
     setLoading(true);
@@ -84,15 +62,21 @@ const Login = ({ onLoginSuccess }) => {
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ username, password })
+        body: JSON.stringify({ username: cleanUsername, password })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data.error || 'Invalid credentials');
+        throw new Error(
+          (data && data.error) || 'Unable to verify credentials. Please try again.'
+        );
       }
 
-      // Persist credentials before triggering success transition
+      if (!data || !data.token) {
+        throw new Error('Unexpected response from the authentication server.');
+      }
+
+      // Persist session before transitioning into the workspace
       localStorage.setItem('hims_token', data.token);
       localStorage.setItem('hims_user', JSON.stringify(data.user));
       localStorage.setItem('hims_requires_reset', data.requiresReset ? 'true' : 'false');
@@ -100,13 +84,12 @@ const Login = ({ onLoginSuccess }) => {
       setLoading(false);
       setAuthSuccess(true);
 
-      // Brief unlock animation before entering control room
       successTimerRef.current = setTimeout(() => {
         onLoginSuccess(data.token, data.user, data.requiresReset);
-      }, 480);
+      }, 450);
     } catch (err) {
       console.error('Authentication error:', err.message);
-      setError(err.message || 'Server error. Please verify database connection.');
+      setError(err.message || 'Unable to reach the server. Please verify your connection.');
       setLoading(false);
       triggerErrorShake();
     }
@@ -115,1161 +98,1090 @@ const Login = ({ onLoginSuccess }) => {
   const inputsDisabled = loading || authSuccess;
 
   return (
-    <div
-      ref={wrapperRef}
-      className={`login-portal-wrapper ${authSuccess ? 'is-authenticated' : ''}`}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-    >
-      {/* Animated Industrial Backdrop Layers */}
-      <div className="backdrop-layer" aria-hidden="true">
-        <div className="blueprint-grid"></div>
-        <div className="ambient-orb orb-orange"></div>
-        <div className="ambient-orb orb-cyan"></div>
-        <div className="ambient-orb orb-ember"></div>
-        <div className="scan-beam"></div>
-        <div className="cursor-spotlight"></div>
-        <div className="telemetry-particles">
-          {TELEMETRY_PARTICLES.map((p) => (
-            <span
-              key={p.id}
-              className={`particle particle-${p.tone}`}
-              style={{
-                left: p.left,
-                top: p.top,
-                width: `${p.size}px`,
-                height: `${p.size}px`,
-                animationDuration: `${p.duration}s`,
-                animationDelay: `${p.delay}s`
-              }}
-            />
-          ))}
-        </div>
-      </div>
-
-      {/* Main Glassmorphic Control Panel */}
-      <div
-        className={`login-panel-container ${isShaking ? 'panel-shake' : ''} ${authSuccess ? 'panel-success' : ''} ${loading ? 'panel-loading' : ''}`}
-        data-shake-tick={shakeCount}
-      >
-        {/* Top Shimmering Safety Accent Bar */}
-        <div className="top-accent-rail" aria-hidden="true">
-          <div className="top-accent-shimmer"></div>
-        </div>
-
-        {/* Tactical HUD Corner Brackets */}
-        <span className="hud-corner corner-tl" aria-hidden="true"></span>
-        <span className="hud-corner corner-tr" aria-hidden="true"></span>
-        <span className="hud-corner corner-bl" aria-hidden="true"></span>
-        <span className="hud-corner corner-br" aria-hidden="true"></span>
-
-        {/* Brand Banner */}
-        <div className="login-brand-header stagger-1">
-          <div className="logo-orbital-frame">
-            <span className="logo-orbit-ring" aria-hidden="true"></span>
-            <span className="logo-orbit-glow" aria-hidden="true"></span>
-            <img src={logo} alt="HIMS Logo" className="login-logo-img" />
-          </div>
-          <div className="brand-titles">
-            <h1>
-              HIMS CONTROL ROOM
-              <span className="terminal-cursor" aria-hidden="true"></span>
-            </h1>
-            <p>ASSET LIFECYCLE &amp; LEDGER GATEWAY</p>
-          </div>
-        </div>
-
-        {/* Input Card */}
-        <div className="login-card-body">
-          <div className={`security-banner stagger-2 ${authSuccess ? 'banner-unlocked' : ''}`}>
-            <div className="banner-sheen" aria-hidden="true"></div>
-            <span className="secure-badge">
-              {authSuccess ? (
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                  <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                </svg>
-              ) : (
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-              )}
-              <span>{authSuccess ? 'CLEARANCE VERIFIED' : 'SECURED PORTAL'}</span>
-            </span>
-            <p>
-              {authSuccess
-                ? 'Identity confirmed. Initializing hardware control room telemetry...'
-                : 'Access is restricted to authorized personnel only. Activities are audited.'}
-            </p>
-          </div>
-
-          {error && (
-            <div key={shakeCount} className="login-error-banner" role="alert">
-              <svg className="error-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-                <line x1="12" y1="9" x2="12" y2="13" />
-                <line x1="12" y1="17" x2="12.01" y2="17" />
-              </svg>
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="login-form">
-            <div className={`login-form-group stagger-3 ${activeField === 'username' ? 'is-focused' : ''}`}>
-              <label htmlFor="login-username">System Username</label>
-              <div className="input-shell">
-                <span className="input-leading-icon" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
-                  </svg>
-                </span>
-                <input
-                  id="login-username"
-                  type="text"
-                  placeholder="e.g. superadmin"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  onFocus={() => setActiveField('username')}
-                  onBlur={() => setActiveField(null)}
-                  autoComplete="username"
-                  required
-                  disabled={inputsDisabled}
+    <div className="rpk-login-shell">
+      <div className="rpk-login-layout">
+        {/* Left Brand Showcase Panel */}
+        <aside className="brand-panel">
+          <div className="brand-bg-glow" aria-hidden="true"></div>
+          <svg className="brand-knot-pattern" aria-hidden="true">
+            <defs>
+              <pattern
+                id="rpk-weave"
+                width="96"
+                height="96"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
+                <rect
+                  x="16"
+                  y="16"
+                  width="64"
+                  height="64"
+                  rx="8"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.065)"
+                  strokeWidth="1.25"
                 />
-                <span className="input-focus-line" aria-hidden="true"></span>
+                <rect
+                  x="30"
+                  y="30"
+                  width="36"
+                  height="36"
+                  rx="5"
+                  fill="none"
+                  stroke="rgba(232,121,160,0.08)"
+                  strokeWidth="1.1"
+                />
+                <path
+                  d="M0 48 H30 M66 48 H96 M48 0 V30 M48 66 V96"
+                  stroke="rgba(255,255,255,0.05)"
+                  strokeWidth="1.1"
+                />
+              </pattern>
+              <radialGradient id="rpk-weave-fade" cx="72%" cy="32%" r="78%">
+                <stop offset="0%" stopColor="white" stopOpacity="1" />
+                <stop offset="100%" stopColor="white" stopOpacity="0.18" />
+              </radialGradient>
+              <mask id="rpk-weave-mask">
+                <rect width="100%" height="100%" fill="url(#rpk-weave-fade)" />
+              </mask>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#rpk-weave)" mask="url(#rpk-weave-mask)" />
+          </svg>
+
+          <div className="brand-content">
+            <header className="brand-topbar">
+              <div className="brand-logo-badge">
+                <img src={logo} alt="Real Peekrah Company Limited logo" className="brand-logo-img" />
               </div>
+              <div className="brand-wordmark">
+                <span className="wordmark-primary">Real Peekrah</span>
+                <span className="wordmark-secondary">Company Limited</span>
+              </div>
+            </header>
+
+            <div className="brand-hero">
+              <div className="brand-eyebrow">
+                <span className="eyebrow-rule" aria-hidden="true"></span>
+                <span>Hardware Inventory Management</span>
+              </div>
+              <h1>Precision control for every hardware asset.</h1>
+              <p className="brand-lead">
+                Track multi-warehouse stock balances, attribute every movement on an
+                immutable ledger, and keep daily operations running smoothly.
+              </p>
+
+              <ul className="brand-pillars">
+                <li>
+                  <span className="pillar-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                      <line x1="12" y1="22.08" x2="12" y2="12" />
+                    </svg>
+                  </span>
+                  <div>
+                    <strong>Multi-Warehouse Visibility</strong>
+                    <span>Unified stock levels across shops and storage depots</span>
+                  </div>
+                </li>
+                <li>
+                  <span className="pillar-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                      <polyline points="9 12 11 14 15 10" />
+                    </svg>
+                  </span>
+                  <div>
+                    <strong>Immutable Audit Ledger</strong>
+                    <span>Every receipt, transfer, and sale tied to an operator</span>
+                  </div>
+                </li>
+                <li>
+                  <span className="pillar-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="23 4 23 10 17 10" />
+                      <polyline points="1 20 1 14 7 14" />
+                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                    </svg>
+                  </span>
+                  <div>
+                    <strong>Offline-Resilient Sync</strong>
+                    <span>Queue local movements and sync automatically online</span>
+                  </div>
+                </li>
+              </ul>
             </div>
 
-            <div className={`login-form-group stagger-4 ${activeField === 'password' ? 'is-focused' : ''}`}>
-              <label htmlFor="login-password">Access Passcode</label>
-              <div className="input-shell password-input-wrapper">
-                <span className="input-leading-icon" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            <footer className="brand-footer">
+              <div className="gateway-status">
+                <span className="status-dot" aria-hidden="true"></span>
+                <span>Secured Staff Gateway</span>
+              </div>
+              <span className="system-version">HIMS &bull; v2.0</span>
+            </footer>
+          </div>
+        </aside>
+
+        {/* Right Sign-In Surface */}
+        <main className="form-panel">
+          <div className="form-panel-top-accent" aria-hidden="true"></div>
+
+          <div className="form-container-outer">
+            <section
+              className={`form-card ${isShaking ? 'is-shaking' : ''}`}
+              data-shake-tick={shakeCount}
+              aria-labelledby="login-heading"
+            >
+              <div className="form-heading">
+                <span className="form-eyebrow">Staff Sign In</span>
+                <h2 id="login-heading">Welcome back</h2>
+                <p>Enter your assigned HIMS credentials to access the workspace.</p>
+              </div>
+
+              {error && (
+                <div key={shakeCount} className="form-error" role="alert">
+                  <svg
+                    className="form-error-icon"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
                   </svg>
-                </span>
-                <input
-                  id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="••••••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  onFocus={() => setActiveField('password')}
-                  onBlur={() => setActiveField(null)}
-                  autoComplete="current-password"
-                  required
-                  disabled={inputsDisabled}
-                  className="has-trailing-btn"
-                />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="login-form" noValidate>
+                <div className="field-group">
+                  <label htmlFor="login-username">Username</label>
+                  <div className="input-wrapper">
+                    <span className="input-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                      </svg>
+                    </span>
+                    <input
+                      id="login-username"
+                      type="text"
+                      name="username"
+                      placeholder="Enter your username"
+                      value={username}
+                      onChange={(e) => {
+                        setUsername(e.target.value);
+                        if (error) setError('');
+                      }}
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck="false"
+                      autoFocus
+                      required
+                      disabled={inputsDisabled}
+                    />
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="login-password">Password</label>
+                  <div className="input-wrapper">
+                    <span className="input-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                      </svg>
+                    </span>
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      name="password"
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (error) setError('');
+                      }}
+                      onKeyDown={handlePasswordKeyEvent}
+                      onKeyUp={handlePasswordKeyEvent}
+                      onBlur={() => setCapsLockOn(false)}
+                      autoComplete="current-password"
+                      required
+                      disabled={inputsDisabled}
+                      className="has-toggle"
+                    />
+                    <button
+                      type="button"
+                      className={`visibility-toggle ${showPassword ? 'is-visible' : ''}`}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      title={showPassword ? 'Hide password' : 'Show password'}
+                      disabled={inputsDisabled}
+                    >
+                      {showPassword ? (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                          <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                      ) : (
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                  {capsLockOn && (
+                    <span className="caps-warning" role="status">
+                      Caps Lock is on
+                    </span>
+                  )}
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className={`passcode-toggle-btn ${showPassword ? 'is-visible' : ''}`}
-                  title={showPassword ? 'Hide passcode' : 'Show passcode'}
-                  aria-label={showPassword ? 'Hide passcode' : 'Show passcode'}
+                  type="submit"
+                  className={`submit-btn ${loading ? 'is-loading' : ''} ${authSuccess ? 'is-success' : ''}`}
                   disabled={inputsDisabled}
                 >
-                  {showPassword ? (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                      <line x1="1" y1="1" x2="23" y2="23" />
-                    </svg>
-                  ) : (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                      <circle cx="12" cy="12" r="3" />
-                    </svg>
+                  {loading && (
+                    <>
+                      <span className="btn-spinner" aria-hidden="true"></span>
+                      <span>Signing in...</span>
+                    </>
+                  )}
+                  {authSuccess && (
+                    <>
+                      <svg
+                        className="btn-check"
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                      <span>Signed in</span>
+                    </>
+                  )}
+                  {!loading && !authSuccess && (
+                    <>
+                      <span>Sign in to HIMS</span>
+                      <svg
+                        className="btn-arrow"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <line x1="5" y1="12" x2="19" y2="12" />
+                        <polyline points="12 5 19 12 12 19" />
+                      </svg>
+                    </>
                   )}
                 </button>
-                <span className="input-focus-line" aria-hidden="true"></span>
+              </form>
+
+              <div className="audit-notice">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <p>
+                  Authorized personnel only. Sessions and inventory actions are recorded
+                  for audit compliance.
+                </p>
               </div>
-            </div>
-
-            <button
-              type="submit"
-              className={`login-submit-btn stagger-5 ${loading ? 'is-loading' : ''} ${authSuccess ? 'is-success' : ''}`}
-              disabled={inputsDisabled}
-            >
-              <span className="btn-sheen" aria-hidden="true"></span>
-              <span className="btn-content">
-                {loading && (
-                  <>
-                    <span className="auth-spinner" aria-hidden="true"></span>
-                    <span>Authenticating Gateway...</span>
-                  </>
-                )}
-                {authSuccess && (
-                  <>
-                    <svg className="success-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    <span>Access Granted</span>
-                  </>
-                )}
-                {!loading && !authSuccess && (
-                  <>
-                    <span>Unlock Control Room</span>
-                    <svg className="btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <line x1="5" y1="12" x2="19" y2="12" />
-                      <polyline points="12 5 19 12 12 19" />
-                    </svg>
-                  </>
-                )}
-              </span>
-              {loading && <span className="btn-progress-bar" aria-hidden="true"></span>}
-            </button>
-          </form>
-        </div>
-
-        {/* Console Footer */}
-        <div className="login-console-footer stagger-6">
-          <div className="footer-status-pill">
-            <span className="radar-dot" aria-hidden="true">
-              <span className="radar-ring"></span>
-              <span className="pulse-indicator"></span>
-            </span>
-            <span>{authSuccess ? 'SESSION UNLOCKED' : 'SYSTEM AUDIT ON'}</span>
-            <span className="telemetry-bars" aria-hidden="true">
-              <span className="t-bar bar-1"></span>
-              <span className="t-bar bar-2"></span>
-              <span className="t-bar bar-3"></span>
-            </span>
+            </section>
           </div>
-          <span className="footer-version">REAL PEEKRAH CO. LTD &bull; v2.0.0</span>
-        </div>
+
+          <footer className="form-footer">
+            <span>&copy; 2026 Real Peekrah Company Limited</span>
+            <span className="form-footer-divider" aria-hidden="true">&bull;</span>
+            <span>Need access? Contact your administrator</span>
+          </footer>
+        </main>
       </div>
 
       <style jsx>{`
-        .login-portal-wrapper {
-          --mx: 50%;
-          --my: 50%;
-          --spot-opacity: 0;
+        .rpk-login-shell {
+          --rpk-plum-deep: #24082b;
+          --rpk-plum: #581860;
+          --rpk-plum-bright: #6f2178;
+          --rpk-berry: #b02050;
+          --rpk-berry-soft: #d94c7a;
+          --rpk-ink: #0f172a;
+          --rpk-slate: #475569;
+          --rpk-muted: #64748b;
+          --rpk-border: #e2e8f0;
+          --rpk-border-hover: #cbd5e1;
+          --rpk-surface: #ffffff;
+          --rpk-surface-subtle: #f8fafc;
+          --rpk-success: #059669;
+
           position: fixed;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          background-color: #070b14;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 20px;
+          inset: 0;
           z-index: 99999;
-          font-family: 'Inter', system-ui, -apple-system, sans-serif;
-          overflow: hidden;
-          transition: background-color 0.4s ease;
+          overflow-y: auto;
+          background-color: var(--rpk-surface);
+          font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+            sans-serif;
+          color: var(--rpk-ink);
+          -webkit-font-smoothing: antialiased;
         }
 
-        .login-portal-wrapper.is-authenticated {
-          background-color: #061314;
+        .rpk-login-shell *,
+        .rpk-login-shell *::before,
+        .rpk-login-shell *::after {
+          box-sizing: border-box;
         }
 
-        /* Animated Backdrop Layers */
-        .backdrop-layer {
-          position: absolute;
-          inset: 0;
-          pointer-events: none;
-          overflow: hidden;
-        }
-
-        .blueprint-grid {
-          position: absolute;
-          inset: -64px;
-          background-image:
-            linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-            linear-gradient(rgba(249, 115, 22, 0.04) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(249, 115, 22, 0.04) 1px, transparent 1px);
-          background-size: 32px 32px, 32px 32px, 160px 160px, 160px 160px;
-          animation: gridDrift 26s linear infinite;
-          mask-image: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.9) 18%, rgba(0, 0, 0, 0.15) 75%, transparent 100%);
-          -webkit-mask-image: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.9) 18%, rgba(0, 0, 0, 0.15) 75%, transparent 100%);
-        }
-
-        .ambient-orb {
-          position: absolute;
-          border-radius: 50%;
-          filter: blur(80px);
-          opacity: 0.45;
-          will-change: transform;
-        }
-
-        .orb-orange {
-          width: 460px;
-          height: 460px;
-          top: -150px;
-          left: 50%;
-          margin-left: -230px;
-          background: radial-gradient(circle, rgba(249, 115, 22, 0.32) 0%, rgba(249, 115, 22, 0) 70%);
-          animation: orbFloatA 16s ease-in-out infinite;
-        }
-
-        .orb-cyan {
-          width: 420px;
-          height: 420px;
-          bottom: -140px;
-          left: -100px;
-          background: radial-gradient(circle, rgba(2, 132, 199, 0.28) 0%, rgba(2, 132, 199, 0) 70%);
-          animation: orbFloatB 20s ease-in-out infinite;
-        }
-
-        .orb-ember {
-          width: 340px;
-          height: 340px;
-          bottom: -100px;
-          right: -80px;
-          background: radial-gradient(circle, rgba(234, 88, 12, 0.22) 0%, rgba(234, 88, 12, 0) 70%);
-          animation: orbFloatC 18s ease-in-out infinite;
-        }
-
-        .scan-beam {
-          position: absolute;
-          left: 0;
-          right: 0;
-          height: 140px;
-          top: -140px;
-          background: linear-gradient(
-            180deg,
-            rgba(56, 189, 248, 0) 0%,
-            rgba(56, 189, 248, 0.045) 55%,
-            rgba(249, 115, 22, 0.09) 96%,
-            rgba(249, 115, 22, 0.22) 100%
-          );
-          animation: scanSweep 9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-          will-change: transform;
-        }
-
-        .cursor-spotlight {
-          position: absolute;
-          inset: 0;
-          opacity: var(--spot-opacity);
-          background: radial-gradient(
-            380px circle at var(--mx) var(--my),
-            rgba(249, 115, 22, 0.11),
-            rgba(56, 189, 248, 0.04) 40%,
-            transparent 72%
-          );
-          transition: opacity 0.35s ease;
-        }
-
-        .telemetry-particles {
-          position: absolute;
-          inset: 0;
-        }
-
-        .particle {
-          position: absolute;
-          border-radius: 50%;
-          opacity: 0;
-          animation: particleRise linear infinite;
-          will-change: transform, opacity;
-        }
-
-        .particle-orange {
-          background-color: #fb923c;
-          box-shadow: 0 0 8px rgba(249, 115, 22, 0.75);
-        }
-
-        .particle-cyan {
-          background-color: #38bdf8;
-          box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
-        }
-
-        /* Main Glassmorphic Panel */
-        .login-panel-container {
-          position: relative;
-          background: linear-gradient(
-            165deg,
-            rgba(30, 41, 59, 0.62) 0%,
-            rgba(15, 23, 42, 0.78) 100%
-          );
-          backdrop-filter: blur(16px);
-          -webkit-backdrop-filter: blur(16px);
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          border-radius: 10px;
+        .rpk-login-layout {
+          display: grid;
+          grid-template-columns: minmax(420px, 1.08fr) minmax(420px, 1fr);
+          min-height: 100vh;
+          min-height: 100dvh;
           width: 100%;
-          max-width: 444px;
-          box-shadow:
-            0 28px 50px -12px rgba(0, 0, 0, 0.72),
-            0 0 0 1px rgba(249, 115, 22, 0.08),
-            inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+
+        /* ================= Left Brand Panel ================= */
+        .brand-panel {
+          position: relative;
+          min-width: 0;
           overflow: hidden;
+          background: linear-gradient(
+            152deg,
+            #210726 0%,
+            #3a0f42 48%,
+            #581860 88%,
+            #721849 100%
+          );
+          color: #ffffff;
           display: flex;
           flex-direction: column;
-          animation: portalEntrance 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
-          transition: border-color 0.3s ease, box-shadow 0.35s ease, transform 0.35s ease;
-          z-index: 1;
         }
 
-        .login-panel-container:hover {
-          border-color: rgba(249, 115, 22, 0.24);
-          box-shadow:
-            0 32px 60px -14px rgba(0, 0, 0, 0.78),
-            0 0 32px -10px rgba(249, 115, 22, 0.22),
-            inset 0 1px 0 rgba(255, 255, 255, 0.1);
-        }
-
-        .login-panel-container.panel-shake {
-          animation: panelShake 0.44s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
-          border-color: rgba(239, 68, 68, 0.5);
-        }
-
-        .login-panel-container.panel-success {
-          border-color: rgba(16, 185, 129, 0.55);
-          box-shadow:
-            0 28px 55px -12px rgba(0, 0, 0, 0.75),
-            0 0 42px -6px rgba(16, 185, 129, 0.38);
-          transform: scale(1.015);
-        }
-
-        /* Top Accent Rail */
-        .top-accent-rail {
-          position: relative;
-          height: 4px;
-          width: 100%;
-          background: linear-gradient(90deg, #ea580c 0%, #f97316 50%, #fb923c 100%);
-          overflow: hidden;
-          transition: background 0.35s ease;
-        }
-
-        .panel-success .top-accent-rail {
-          background: linear-gradient(90deg, #059669 0%, #10b981 50%, #34d399 100%);
-        }
-
-        .top-accent-shimmer {
+        .brand-bg-glow {
           position: absolute;
-          top: 0;
-          bottom: 0;
-          width: 45%;
-          background: linear-gradient(
-            90deg,
-            transparent 0%,
-            rgba(255, 255, 255, 0.7) 50%,
-            transparent 100%
-          );
-          animation: railShimmer 3.6s ease-in-out infinite;
-          will-change: transform;
-        }
-
-        /* HUD Corner Brackets */
-        .hud-corner {
-          position: absolute;
-          width: 10px;
-          height: 10px;
+          inset: 0;
           pointer-events: none;
-          z-index: 3;
-          opacity: 0.45;
-          transition: opacity 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+          background:
+            radial-gradient(
+              circle at 88% 82%,
+              rgba(176, 32, 80, 0.34) 0%,
+              rgba(176, 32, 80, 0) 52%
+            ),
+            radial-gradient(
+              circle at 12% 10%,
+              rgba(139, 44, 152, 0.32) 0%,
+              rgba(139, 44, 152, 0) 48%
+            );
         }
 
-        .corner-tl {
-          top: 10px;
-          left: 10px;
-          border-top: 2px solid #f97316;
-          border-left: 2px solid #f97316;
+        .brand-knot-pattern {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          pointer-events: none;
         }
 
-        .corner-tr {
-          top: 10px;
-          right: 10px;
-          border-top: 2px solid #f97316;
-          border-right: 2px solid #f97316;
+        .brand-content {
+          position: relative;
+          z-index: 1;
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          gap: 44px;
+          padding: 40px 48px 36px;
+          max-width: 660px;
+          width: 100%;
+          margin: 0 auto;
         }
 
-        .corner-bl {
-          bottom: 10px;
-          left: 10px;
-          border-bottom: 2px solid #38bdf8;
-          border-left: 2px solid #38bdf8;
-        }
-
-        .corner-br {
-          bottom: 10px;
-          right: 10px;
-          border-bottom: 2px solid #38bdf8;
-          border-right: 2px solid #38bdf8;
-        }
-
-        .login-panel-container:hover .hud-corner {
-          opacity: 0.9;
-        }
-
-        .panel-success .hud-corner {
-          opacity: 1;
-          border-color: #10b981;
-        }
-
-        /* Staggered Entrance Choreography */
-        .stagger-1 { animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.06s both; }
-        .stagger-2 { animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both; }
-        .stagger-3 { animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.21s both; }
-        .stagger-4 { animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both; }
-        .stagger-5 { animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both; }
-        .stagger-6 { animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both; }
-
-        /* Header Section */
-        .login-brand-header {
-          background-color: rgba(15, 23, 42, 0.82);
-          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-          padding: 20px 24px;
+        .brand-topbar {
           display: flex;
           align-items: center;
-          gap: 16px;
+          gap: 14px;
         }
 
-        .logo-orbital-frame {
-          position: relative;
+        .brand-logo-badge {
           width: 52px;
           height: 52px;
+          border-radius: 50%;
+          background: #ffffff;
+          border: 2px solid rgba(255, 255, 255, 0.85);
+          box-shadow: 0 10px 26px rgba(14, 2, 18, 0.38);
           display: flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          overflow: hidden;
         }
 
-        .logo-orbit-ring {
-          position: absolute;
-          inset: 0;
-          border-radius: 50%;
-          border: 1.5px dashed rgba(249, 115, 22, 0.55);
-          animation: orbitSpin 18s linear infinite;
-          transition: border-color 0.3s ease;
+        .brand-logo-img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
         }
 
-        .panel-loading .logo-orbit-ring {
-          animation-duration: 3s;
-          border-color: rgba(56, 189, 248, 0.8);
-        }
-
-        .panel-success .logo-orbit-ring {
-          border-style: solid;
-          border-color: #10b981;
-        }
-
-        .logo-orbit-glow {
-          position: absolute;
-          inset: 6px;
-          border-radius: 50%;
-          background: radial-gradient(circle, rgba(249, 115, 22, 0.3) 0%, transparent 72%);
-          animation: haloBreath 3.5s ease-in-out infinite;
-        }
-
-        .login-logo-img {
-          position: relative;
-          z-index: 1;
-          width: 40px;
-          height: 40px;
-          object-fit: contain;
-          border-radius: 50%;
-          transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        .login-panel-container:hover .login-logo-img {
-          transform: scale(1.06);
-        }
-
-        .brand-titles h1 {
-          margin: 0;
-          font-size: 14px;
-          font-weight: 900;
-          color: #ffffff;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          display: flex;
-          align-items: center;
-          gap: 5px;
-        }
-
-        .terminal-cursor {
-          display: inline-block;
-          width: 6px;
-          height: 13px;
-          background-color: #f97316;
-          border-radius: 1px;
-          animation: cursorBlink 1.1s steps(2, start) infinite;
-        }
-
-        .panel-success .terminal-cursor {
-          background-color: #10b981;
-        }
-
-        .brand-titles p {
-          margin: 4px 0 0 0;
-          font-size: 9px;
-          color: #94a3b8;
-          font-weight: 700;
-          letter-spacing: 0.09em;
-        }
-
-        /* Body Card */
-        .login-card-body {
-          padding: 26px 24px 28px;
+        .brand-wordmark {
           display: flex;
           flex-direction: column;
-          gap: 18px;
+          line-height: 1.15;
         }
 
-        .security-banner {
-          position: relative;
-          overflow: hidden;
-          background-color: rgba(2, 132, 199, 0.07);
-          border: 1px dashed rgba(56, 189, 248, 0.28);
-          padding: 11px 13px;
-          border-radius: 6px;
-          transition: background-color 0.3s ease, border-color 0.3s ease;
+        .wordmark-primary {
+          font-size: 15px;
+          font-weight: 800;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #ffffff;
         }
 
-        .security-banner.banner-unlocked {
-          background-color: rgba(16, 185, 129, 0.1);
-          border-color: rgba(16, 185, 129, 0.45);
-          border-style: solid;
+        .wordmark-secondary {
+          font-size: 10.5px;
+          font-weight: 600;
+          letter-spacing: 0.14em;
+          text-transform: uppercase;
+          color: #d8c7de;
+          margin-top: 2px;
         }
 
-        .banner-sheen {
-          position: absolute;
-          top: 0;
-          bottom: 0;
-          left: -40%;
-          width: 35%;
-          background: linear-gradient(
-            100deg,
-            transparent 0%,
-            rgba(56, 189, 248, 0.12) 50%,
-            transparent 100%
-          );
-          animation: bannerSweep 5.5s ease-in-out infinite;
-          pointer-events: none;
+        .brand-hero {
+          display: flex;
+          flex-direction: column;
+          gap: 20px;
         }
 
-        .secure-badge {
+        .brand-eyebrow {
           display: inline-flex;
           align-items: center;
-          gap: 5px;
-          font-size: 9px;
-          font-weight: 900;
-          color: #38bdf8;
-          letter-spacing: 0.06em;
-          margin-bottom: 4px;
-          transition: color 0.3s ease;
-        }
-
-        .banner-unlocked .secure-badge {
-          color: #34d399;
-        }
-
-        .security-banner p {
-          margin: 0;
+          gap: 10px;
           font-size: 11px;
-          color: #94a3b8;
-          line-height: 1.45;
+          font-weight: 700;
+          letter-spacing: 0.14em;
+          text-transform: uppercase;
+          color: #f3c1d3;
         }
 
-        .login-error-banner {
+        .eyebrow-rule {
+          width: 24px;
+          height: 2px;
+          border-radius: 2px;
+          background-color: var(--rpk-berry-soft);
+          flex-shrink: 0;
+        }
+
+        .brand-hero h1 {
+          margin: 0;
+          font-size: clamp(2rem, 3.1vw, 2.75rem);
+          font-weight: 700;
+          line-height: 1.09;
+          letter-spacing: -0.03em;
+          color: #ffffff;
+          max-width: 17ch;
+          text-wrap: balance;
+        }
+
+        .brand-lead {
+          margin: 0;
+          font-size: 15px;
+          line-height: 1.62;
+          color: #dfd1e4;
+          max-width: 44ch;
+        }
+
+        .brand-pillars {
+          list-style: none;
+          margin: 14px 0 0;
+          padding: 0;
+          display: flex;
+          flex-direction: column;
+          border-top: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        .brand-pillars li {
+          display: flex;
+          align-items: flex-start;
+          gap: 14px;
+          padding: 16px 0;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .pillar-icon {
+          width: 34px;
+          height: 34px;
+          border-radius: 9px;
+          background: rgba(255, 255, 255, 0.08);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          color: #f5b8cd;
           display: flex;
           align-items: center;
-          gap: 9px;
-          background-color: rgba(239, 68, 68, 0.1);
-          border: 1px solid rgba(239, 68, 68, 0.38);
-          color: #fca5a5;
-          padding: 10px 12px;
-          border-radius: 6px;
-          font-size: 12px;
-          font-weight: 700;
-          animation: errorPopIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+          justify-content: center;
+          flex-shrink: 0;
+          margin-top: 1px;
         }
 
-        .error-icon {
+        .brand-pillars strong {
+          display: block;
+          font-size: 13.5px;
+          font-weight: 600;
+          color: #ffffff;
+          line-height: 1.3;
+        }
+
+        .brand-pillars li div span {
+          display: block;
+          font-size: 12.5px;
+          color: #ccb7d4;
+          line-height: 1.45;
+          margin-top: 2px;
+        }
+
+        .brand-footer {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          padding-top: 20px;
+          border-top: 1px solid rgba(255, 255, 255, 0.12);
+          font-size: 12px;
+          color: #c8b2d0;
+        }
+
+        .gateway-status {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-weight: 600;
+          color: #eadced;
+        }
+
+        .status-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background-color: #34d399;
+          box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
           flex-shrink: 0;
-          color: #f87171;
+        }
+
+        .system-version {
+          font-weight: 600;
+          letter-spacing: 0.04em;
+          color: #c8b2d0;
+          white-space: nowrap;
+        }
+
+        /* ================= Right Form Panel ================= */
+        .form-panel {
+          position: relative;
+          min-width: 0;
+          background-color: var(--rpk-surface);
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+        }
+
+        .form-panel-top-accent {
+          height: 3px;
+          width: 100%;
+          background: linear-gradient(
+            90deg,
+            var(--rpk-plum) 0%,
+            var(--rpk-berry) 100%
+          );
+          flex-shrink: 0;
+        }
+
+        .form-container-outer {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 40px 36px;
+        }
+
+        .form-card {
+          width: 100%;
+          min-width: 0;
+          max-width: 396px;
+          animation: cardFadeIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        .form-card.is-shaking {
+          animation: subtleShake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+        }
+
+        .form-heading {
+          margin-bottom: 28px;
+        }
+
+        .form-eyebrow {
+          display: inline-block;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.12em;
+          text-transform: uppercase;
+          color: var(--rpk-berry);
+          margin-bottom: 10px;
+        }
+
+        .form-heading h2 {
+          margin: 0;
+          font-size: 30px;
+          font-weight: 700;
+          letter-spacing: -0.025em;
+          line-height: 1.15;
+          color: var(--rpk-ink);
+        }
+
+        .form-heading p {
+          margin: 8px 0 0;
+          font-size: 14px;
+          line-height: 1.55;
+          color: var(--rpk-slate);
+          text-wrap: balance;
+        }
+
+        .form-error {
+          display: flex;
+          align-items: flex-start;
+          gap: 10px;
+          padding: 12px 14px;
+          margin-bottom: 20px;
+          background-color: #fef2f2;
+          border: 1px solid #fecaca;
+          border-left: 3px solid #dc2626;
+          border-radius: 8px;
+          color: #991b1b;
+          font-size: 13px;
+          font-weight: 500;
+          line-height: 1.45;
+          animation: errorSlide 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        .form-error-icon {
+          flex-shrink: 0;
+          color: #dc2626;
+          margin-top: 1px;
         }
 
         .login-form {
           display: flex;
           flex-direction: column;
-          gap: 16px;
+          gap: 20px;
         }
 
-        .login-form-group {
+        .field-group {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: 7px;
         }
 
-        .login-form-group label {
-          font-size: 10px;
-          font-weight: 800;
-          color: #94a3b8;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
-          transition: color 0.2s ease, transform 0.2s ease;
+        .field-group label {
+          font-size: 13px;
+          font-weight: 600;
+          color: #1e293b;
         }
 
-        .login-form-group.is-focused label {
-          color: #fb923c;
-        }
-
-        .input-shell {
+        .input-wrapper {
           position: relative;
           display: flex;
           align-items: center;
-          border-radius: 6px;
-          overflow: hidden;
         }
 
-        .input-leading-icon {
+        .input-icon {
           position: absolute;
-          left: 12px;
+          left: 14px;
           top: 50%;
           transform: translateY(-50%);
+          color: #94a3b8;
           display: flex;
           align-items: center;
-          color: #64748b;
           pointer-events: none;
-          z-index: 2;
-          transition: color 0.2s ease, transform 0.2s ease;
+          transition: color 0.16s ease;
         }
 
-        .login-form-group.is-focused .input-leading-icon {
-          color: #f97316;
-          transform: translateY(-50%) scale(1.08);
+        .input-wrapper:focus-within .input-icon {
+          color: var(--rpk-plum);
         }
 
-        .login-form-group input {
-          background-color: rgba(15, 23, 42, 0.7) !important;
-          border: 1px solid rgba(255, 255, 255, 0.11) !important;
-          color: #ffffff !important;
-          padding: 11px 12px 11px 38px !important;
-          font-size: 13px !important;
-          border-radius: 6px !important;
-          transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease !important;
-          width: 100% !important;
-          box-sizing: border-box !important;
+        .field-group input {
+          width: 100%;
+          height: 46px;
+          padding: 0 14px 0 42px;
+          font-family: inherit;
+          font-size: 14.5px;
+          color: var(--rpk-ink);
+          background-color: var(--rpk-surface);
+          border: 1.5px solid var(--rpk-border);
+          border-radius: 10px;
+          outline: none;
+          transition: border-color 0.16s ease, box-shadow 0.16s ease,
+            background-color 0.16s ease;
         }
 
-        .login-form-group input.has-trailing-btn {
-          padding-right: 42px !important;
+        .field-group input.has-toggle {
+          padding-right: 46px;
         }
 
-        .login-form-group input:hover:not(:disabled) {
-          border-color: rgba(255, 255, 255, 0.22) !important;
-          background-color: rgba(15, 23, 42, 0.85) !important;
+        .field-group input::placeholder {
+          color: #94a3b8;
         }
 
-        .login-form-group input:focus {
-          border-color: rgba(249, 115, 22, 0.75) !important;
-          background-color: rgba(15, 23, 42, 0.92) !important;
-          outline: none !important;
-          box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.14) !important;
+        .field-group input:hover:not(:disabled):not(:focus) {
+          border-color: var(--rpk-border-hover);
         }
 
-        .login-form-group input:disabled {
-          opacity: 0.65;
+        .field-group input:focus {
+          border-color: var(--rpk-plum);
+          box-shadow: 0 0 0 4px rgba(88, 24, 96, 0.11);
+        }
+
+        .field-group input:disabled {
+          background-color: var(--rpk-surface-subtle);
+          color: var(--rpk-muted);
           cursor: not-allowed;
         }
 
-        .input-focus-line {
-          position: absolute;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          height: 2px;
-          background: linear-gradient(90deg, #f97316, #fb923c, #38bdf8);
-          transform: scaleX(0);
-          transform-origin: center;
-          transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-          pointer-events: none;
-          z-index: 2;
+        .field-group input:-webkit-autofill,
+        .field-group input:-webkit-autofill:hover,
+        .field-group input:-webkit-autofill:focus {
+          -webkit-box-shadow: 0 0 0 100px #ffffff inset;
+          -webkit-text-fill-color: #0f172a;
         }
 
-        .login-form-group.is-focused .input-focus-line {
-          transform: scaleX(1);
-        }
-
-        .passcode-toggle-btn {
+        .visibility-toggle {
           position: absolute;
-          right: 8px;
+          right: 6px;
           top: 50%;
           transform: translateY(-50%);
-          background: transparent;
-          border: none;
-          cursor: pointer;
-          color: #94a3b8;
-          width: 30px;
-          height: 30px;
-          border-radius: 4px;
+          width: 34px;
+          height: 34px;
           padding: 0;
+          border: none;
+          border-radius: 7px;
+          background: transparent;
+          color: #64748b;
           display: flex;
           align-items: center;
           justify-content: center;
-          outline: none;
-          z-index: 2;
-          transition: color 0.2s ease, background-color 0.2s ease, transform 0.15s ease;
+          cursor: pointer;
+          transition: color 0.15s ease, background-color 0.15s ease;
         }
 
-        .passcode-toggle-btn:hover:not(:disabled) {
-          color: #ffffff;
-          background-color: rgba(255, 255, 255, 0.08);
+        .visibility-toggle:hover:not(:disabled) {
+          background-color: #f1f5f9;
+          color: var(--rpk-ink);
         }
 
-        .passcode-toggle-btn:active:not(:disabled) {
-          transform: translateY(-50%) scale(0.92);
+        .visibility-toggle:focus-visible {
+          outline: 2px solid var(--rpk-plum);
+          outline-offset: 1px;
         }
 
-        .passcode-toggle-btn.is-visible {
-          color: #f97316;
+        .visibility-toggle.is-visible {
+          color: var(--rpk-plum);
         }
 
-        .passcode-toggle-btn:disabled {
+        .visibility-toggle:disabled {
           opacity: 0.45;
           cursor: not-allowed;
         }
 
-        /* Submit Button */
-        .login-submit-btn {
-          position: relative;
-          overflow: hidden;
-          margin-top: 8px;
-          background: linear-gradient(135deg, #f97316 0%, #ea580c 100%) !important;
-          color: #ffffff !important;
-          border: none !important;
-          padding: 13px 16px !important;
-          font-size: 13px !important;
-          font-weight: 800 !important;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
-          border-radius: 6px !important;
-          cursor: pointer;
-          box-shadow: 0 8px 20px -6px rgba(249, 115, 22, 0.55);
-          transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease, background 0.3s ease !important;
+        .caps-warning {
+          font-size: 12px;
+          font-weight: 500;
+          color: #9a3412;
+          margin-top: -1px;
         }
 
-        .btn-content {
-          position: relative;
-          z-index: 1;
+        .submit-btn {
+          margin-top: 6px;
+          height: 48px;
+          width: 100%;
+          padding: 0 20px;
+          border: none;
+          border-radius: 10px;
+          background: linear-gradient(
+            135deg,
+            var(--rpk-plum) 0%,
+            #881b52 58%,
+            var(--rpk-berry) 100%
+          );
+          color: #ffffff;
+          font-family: inherit;
+          font-size: 14.5px;
+          font-weight: 600;
+          letter-spacing: 0.01em;
+          cursor: pointer;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           gap: 9px;
+          box-shadow: 0 8px 20px -8px rgba(88, 24, 96, 0.55);
+          transition: transform 0.16s ease, box-shadow 0.18s ease,
+            filter 0.16s ease, background 0.25s ease;
         }
 
         .btn-arrow {
-          transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: transform 0.18s ease;
         }
 
-        .btn-sheen {
-          position: absolute;
-          top: 0;
-          bottom: 0;
-          left: -75%;
-          width: 50%;
-          background: linear-gradient(
-            110deg,
-            transparent 0%,
-            rgba(255, 255, 255, 0.32) 50%,
-            transparent 100%
-          );
-          transform: skewX(-18deg);
-          pointer-events: none;
-        }
-
-        .login-submit-btn:hover:not(:disabled) {
+        .submit-btn:hover:not(:disabled) {
           transform: translateY(-1px);
-          box-shadow: 0 12px 26px -6px rgba(249, 115, 22, 0.68);
           filter: brightness(1.06);
+          box-shadow: 0 12px 24px -8px rgba(88, 24, 96, 0.62);
         }
 
-        .login-submit-btn:hover:not(:disabled) .btn-sheen {
-          animation: buttonSheen 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+        .submit-btn:hover:not(:disabled) .btn-arrow {
+          transform: translateX(3px);
         }
 
-        .login-submit-btn:hover:not(:disabled) .btn-arrow {
-          transform: translateX(4px);
+        .submit-btn:active:not(:disabled) {
+          transform: translateY(0);
         }
 
-        .login-submit-btn:active:not(:disabled) {
-          transform: translateY(0) scale(0.985);
+        .submit-btn:focus-visible {
+          outline: none;
+          box-shadow:
+            0 0 0 4px rgba(176, 32, 80, 0.22),
+            0 8px 20px -8px rgba(88, 24, 96, 0.55);
         }
 
-        .login-submit-btn:disabled {
+        .submit-btn:disabled {
           cursor: not-allowed;
         }
 
-        .login-submit-btn.is-loading {
-          background: linear-gradient(135deg, rgba(249, 115, 22, 0.28) 0%, rgba(234, 88, 12, 0.22) 100%) !important;
-          border: 1px solid rgba(249, 115, 22, 0.4) !important;
-          color: #fed7aa !important;
+        .submit-btn.is-loading {
+          background: linear-gradient(135deg, #6d3c74 0%, #a54e72 100%);
           box-shadow: none;
+          opacity: 0.92;
         }
 
-        .login-submit-btn.is-success {
-          background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
-          color: #ffffff !important;
-          box-shadow: 0 10px 26px -6px rgba(16, 185, 129, 0.65);
+        .submit-btn.is-success {
+          background: var(--rpk-success);
+          box-shadow: 0 10px 22px -8px rgba(5, 150, 105, 0.5);
         }
 
-        .auth-spinner {
-          width: 14px;
-          height: 14px;
+        .btn-spinner {
+          width: 16px;
+          height: 16px;
           border-radius: 50%;
-          border: 2px solid rgba(254, 215, 170, 0.25);
-          border-top-color: #f97316;
-          border-right-color: #fb923c;
-          animation: spin 0.7s linear infinite;
+          border: 2px solid rgba(255, 255, 255, 0.35);
+          border-top-color: #ffffff;
+          animation: spin 0.72s linear infinite;
           display: inline-block;
         }
 
-        .btn-progress-bar {
-          position: absolute;
-          left: 0;
-          bottom: 0;
-          height: 3px;
-          width: 45%;
-          background: linear-gradient(90deg, transparent, #f97316, #fbbf24, transparent);
-          animation: loadingSlide 1.15s ease-in-out infinite;
+        .btn-check {
+          stroke-dasharray: 26;
+          stroke-dashoffset: 26;
+          animation: checkDraw 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
 
-        .success-check {
-          stroke-dasharray: 28;
-          stroke-dashoffset: 28;
-          animation: checkDraw 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-
-        /* Console Footer */
-        .login-console-footer {
-          background-color: rgba(15, 23, 42, 0.72);
-          border-top: 1px solid rgba(255, 255, 255, 0.06);
-          padding: 12px 24px;
+        .audit-notice {
+          margin-top: 28px;
+          padding-top: 20px;
+          border-top: 1px solid var(--rpk-border);
           display: flex;
-          justify-content: space-between;
-          align-items: center;
+          align-items: flex-start;
           gap: 10px;
-          font-size: 10px;
-          color: #64748b;
-          font-weight: 700;
+          color: var(--rpk-muted);
         }
 
-        .footer-status-pill {
+        .audit-notice svg {
+          flex-shrink: 0;
+          color: var(--rpk-plum);
+          opacity: 0.85;
+          margin-top: 2px;
+        }
+
+        .audit-notice p {
+          margin: 0;
+          font-size: 12.5px;
+          line-height: 1.5;
+        }
+
+        .form-footer {
+          padding: 18px 36px 24px;
           display: flex;
-          align-items: center;
-          gap: 8px;
-          color: #10b981;
-          letter-spacing: 0.04em;
-        }
-
-        .radar-dot {
-          position: relative;
-          width: 10px;
-          height: 10px;
-          display: inline-flex;
           align-items: center;
           justify-content: center;
+          flex-wrap: wrap;
+          gap: 8px;
+          font-size: 12px;
+          color: var(--rpk-muted);
+          text-align: center;
         }
 
-        .radar-ring {
-          position: absolute;
-          inset: 0;
-          border-radius: 50%;
-          border: 1px solid #10b981;
-          animation: sonarPing 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+        .form-footer-divider {
+          color: #cbd5e1;
         }
 
-        .pulse-indicator {
-          width: 6px;
-          height: 6px;
-          background-color: #10b981;
-          border-radius: 50%;
-          display: inline-block;
-          box-shadow: 0 0 8px #10b981;
-          animation: pulse 1.8s infinite;
+        /* ================= Animations ================= */
+        @keyframes cardFadeIn {
+          from {
+            opacity: 0;
+            transform: translateY(10px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
         }
 
-        .telemetry-bars {
-          display: inline-flex;
-          align-items: flex-end;
-          gap: 2px;
-          height: 10px;
-          margin-left: 2px;
+        @keyframes errorSlide {
+          from {
+            opacity: 0;
+            transform: translateY(-4px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
         }
 
-        .t-bar {
-          width: 2px;
-          background-color: rgba(16, 185, 129, 0.8);
-          border-radius: 1px;
-          animation: eqBounce 1.2s ease-in-out infinite;
-        }
-
-        .bar-1 { height: 4px; animation-delay: 0s; }
-        .bar-2 { height: 9px; animation-delay: 0.2s; }
-        .bar-3 { height: 6px; animation-delay: 0.4s; }
-
-        .footer-version {
-          white-space: nowrap;
-        }
-
-        /* Keyframes */
-        @keyframes gridDrift {
-          0% { transform: translate3d(0, 0, 0); }
-          100% { transform: translate3d(32px, 32px, 0); }
-        }
-
-        @keyframes orbFloatA {
-          0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-          50% { transform: translate3d(42px, 32px, 0) scale(1.1); }
-        }
-
-        @keyframes orbFloatB {
-          0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-          50% { transform: translate3d(55px, -38px, 0) scale(1.12); }
-        }
-
-        @keyframes orbFloatC {
-          0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-          50% { transform: translate3d(-44px, -28px, 0) scale(1.08); }
-        }
-
-        @keyframes scanSweep {
-          0% { transform: translateY(0); opacity: 0; }
-          10% { opacity: 1; }
-          85% { opacity: 0.85; }
-          100% { transform: translateY(calc(100vh + 160px)); opacity: 0; }
-        }
-
-        @keyframes particleRise {
-          0% { transform: translate3d(0, 24px, 0) scale(0.7); opacity: 0; }
-          15% { opacity: 0.7; }
-          85% { opacity: 0.55; }
-          100% { transform: translate3d(14px, -90px, 0) scale(1.1); opacity: 0; }
-        }
-
-        @keyframes portalEntrance {
-          0% { opacity: 0; transform: translateY(22px) scale(0.96); }
-          100% { opacity: 1; transform: translateY(0) scale(1); }
-        }
-
-        @keyframes fadeSlideUp {
-          0% { opacity: 0; transform: translateY(10px); }
-          100% { opacity: 1; transform: translateY(0); }
-        }
-
-        @keyframes panelShake {
+        @keyframes subtleShake {
           0%, 100% { transform: translateX(0); }
-          18% { transform: translateX(-8px); }
-          36% { transform: translateX(7px); }
-          54% { transform: translateX(-5px); }
-          72% { transform: translateX(4px); }
-          88% { transform: translateX(-2px); }
-        }
-
-        @keyframes railShimmer {
-          0% { transform: translateX(-140%); }
-          60%, 100% { transform: translateX(340%); }
-        }
-
-        @keyframes orbitSpin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-
-        @keyframes haloBreath {
-          0%, 100% { opacity: 0.45; transform: scale(0.92); }
-          50% { opacity: 0.9; transform: scale(1.08); }
-        }
-
-        @keyframes cursorBlink {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0; }
-        }
-
-        @keyframes bannerSweep {
-          0% { transform: translateX(0); opacity: 0; }
-          15% { opacity: 1; }
-          55% { transform: translateX(430%); opacity: 0; }
-          100% { transform: translateX(430%); opacity: 0; }
-        }
-
-        @keyframes errorPopIn {
-          0% { opacity: 0; transform: translateY(-6px) scale(0.98); }
-          100% { opacity: 1; transform: translateY(0) scale(1); }
-        }
-
-        @keyframes buttonSheen {
-          0% { left: -75%; }
-          100% { left: 135%; }
+          20% { transform: translateX(-6px); }
+          45% { transform: translateX(5px); }
+          70% { transform: translateX(-3px); }
+          88% { transform: translateX(2px); }
         }
 
         @keyframes spin {
           to { transform: rotate(360deg); }
         }
 
-        @keyframes loadingSlide {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(260%); }
-        }
-
         @keyframes checkDraw {
           to { stroke-dashoffset: 0; }
         }
 
-        @keyframes sonarPing {
-          0% { transform: scale(0.7); opacity: 0.9; }
-          80%, 100% { transform: scale(2.1); opacity: 0; }
-        }
-
-        @keyframes pulse {
-          0%, 100% { transform: scale(0.95); opacity: 0.65; }
-          50% { transform: scale(1.1); opacity: 1; box-shadow: 0 0 10px #10b981; }
-        }
-
-        @keyframes eqBounce {
-          0%, 100% { transform: scaleY(0.45); }
-          50% { transform: scaleY(1); }
-        }
-
-        /* Responsive adjustments */
-        @media (max-width: 480px) {
-          .login-brand-header,
-          .login-card-body,
-          .login-console-footer {
-            padding-left: 18px;
-            padding-right: 18px;
+        /* ================= Responsive ================= */
+        @media (max-width: 900px) {
+          .rpk-login-layout {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: auto 1fr;
           }
 
-          .login-console-footer {
-            flex-direction: column;
+          .brand-content {
+            padding: 28px 24px 26px;
+            gap: 20px;
+            max-width: none;
+          }
+
+          .brand-hero {
+            gap: 10px;
+          }
+
+          .brand-hero h1 {
+            font-size: 1.6rem;
+            max-width: 24ch;
+          }
+
+          .brand-lead,
+          .brand-pillars,
+          .brand-footer {
+            display: none;
+          }
+
+          .form-panel-top-accent {
+            display: none;
+          }
+
+          .form-container-outer {
             align-items: flex-start;
-            gap: 6px;
+            padding: 36px 24px 28px;
+          }
+
+          .form-card {
+            max-width: 440px;
+          }
+
+          .form-footer {
+            padding: 16px 24px 28px;
           }
         }
 
-        /* Reduced motion accessibility */
+        @media (max-width: 640px) {
+          .brand-logo-badge {
+            width: 44px;
+            height: 44px;
+          }
+
+          .wordmark-primary {
+            font-size: 13.5px;
+          }
+
+          .wordmark-secondary {
+            font-size: 9.5px;
+          }
+
+          .form-heading h2 {
+            font-size: 26px;
+          }
+
+          /* Prevent iOS zoom on focused inputs */
+          .field-group input {
+            font-size: 16px;
+          }
+
+          .form-footer-divider {
+            display: none;
+          }
+
+          .form-footer {
+            flex-direction: column;
+            gap: 4px;
+          }
+        }
+
         @media (prefers-reduced-motion: reduce) {
-          .blueprint-grid,
-          .ambient-orb,
-          .scan-beam,
-          .particle,
-          .login-panel-container,
-          .top-accent-shimmer,
-          .logo-orbit-ring,
-          .logo-orbit-glow,
-          .terminal-cursor,
-          .banner-sheen,
-          .radar-ring,
-          .pulse-indicator,
-          .t-bar,
-          .stagger-1,
-          .stagger-2,
-          .stagger-3,
-          .stagger-4,
-          .stagger-5,
-          .stagger-6 {
+          .form-card,
+          .form-card.is-shaking,
+          .form-error,
+          .btn-spinner,
+          .btn-check {
             animation: none !important;
           }
 
-          .particle {
-            opacity: 0.35;
+          .btn-check {
+            stroke-dashoffset: 0;
           }
         }
       `}</style>
