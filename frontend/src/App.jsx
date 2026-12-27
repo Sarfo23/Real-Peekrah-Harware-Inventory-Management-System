@@ -1193,12 +1193,12 @@ function App() {
               </section>
             </div>
           ) : currentView === 'sales' ? (
-            /* Dedicated Sales View */
+            /* Dedicated Sales Terminal View — Friendly POS Workspace */
             <div className="dedicated-view-container widescreen">
               <div className="movement-header-row">
                 <div className="movement-header-left">
-                  <h2>Real-Time Sales Control Center</h2>
-                  <p>Record customer orders, process outbound sales invoices, and track hardware asset dispatches.</p>
+                  <h2>Sales Terminal</h2>
+                  <p>Pick items from live shop stock, adjust quantities, and record customer sales in seconds.</p>
                 </div>
                 {user && user.role !== 'USER' && (
                   <button
@@ -1212,47 +1212,13 @@ function App() {
                 )}
               </div>
 
-              <div className="movement-widescreen-grid">
-                <div className="movement-col-left">
-                  <div className="hardware-panel category-accent full-height-panel">
-                    <div className="panel-heading">
-                      <div className="panel-indicator"></div>
-                      <div>
-                        <h2>Active Hardware Registry Reference</h2>
-                        <p>Visual status of registered asset quantities, unit costs, and warehouses</p>
-                      </div>
-                    </div>
-                    <div className="panel-body">
-                      <ProductInventoryList
-                        key={`registry-sales-${refreshKey}`}
-                        preselectedProductId={preselectedProductId}
-                        onClearPreselected={() => setPreselectedProductId(null)}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="movement-col-right">
-                  <div className="hardware-panel primary-accent operation-tabs-panel">
-                    <div className="panel-heading">
-                      <div className="panel-indicator"></div>
-                      <div>
-                        <h2>Record Customer Order</h2>
-                        <p>Deduct stock directly from source warehouse for sales billing</p>
-                      </div>
-                    </div>
-                    <div className="panel-body large-padding">
-                      <SalesForm
-                        key={`sales-${refreshKey}`}
-                        onTransactionComplete={handleTransactionComplete}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <SalesForm
+                key={`sales-${refreshKey}`}
+                onTransactionComplete={handleTransactionComplete}
+              />
 
               <div className="view-footer-info">
-                <p>Sales recorded here deduct warehouse quantities, log under the Immutable Transaction Ledger, and update daily revenue/profit analytics instantly.</p>
+                <p>Completed sales automatically update shop inventory, log to the Immutable Transaction Ledger, and refresh daily revenue &amp; profit analytics.</p>
               </div>
             </div>
           ) : (
