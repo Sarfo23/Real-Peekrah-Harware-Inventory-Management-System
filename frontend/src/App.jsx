@@ -195,13 +195,6 @@ const Icon = ({ name, size = 18 }) => {
           <line x1="3" y1="18" x2="21" y2="18" />
         </svg>
       );
-    case 'panelLeft':
-      return (
-        <svg {...props}>
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <line x1="9" y1="3" x2="9" y2="21" />
-        </svg>
-      );
     case 'x':
       return (
         <svg {...props}>
@@ -285,7 +278,7 @@ const getGreeting = () => {
 /**
  * Main HIMS Application Shell
  * Real Peekrah Company Limited brand identity:
- * Collapsible deep-plum sidebar, crisp utility topbar, KPI overview, full-width analytics, and tabbed audit hub.
+ * Full-width workspace with a three-dash dropdown navigation menu, utility topbar, KPI overview, full-width analytics, and tabbed audit hub.
  */
 function App() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -294,10 +287,8 @@ function App() {
   const [activeOpTab, setActiveOpTab] = useState('log'); // 'log' | 'register' | 'category' | 'transfer' | 'locations' | 'bulk' | 'users'
   const [lowStockCount, setLowStockCount] = useState(0);
   const [manualOpen, setManualOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    return localStorage.getItem('hims_sidebar_collapsed') === 'true';
-  });
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const navMenuRef = useRef(null);
   const [dailySummary, setDailySummary] = useState(null);
   const [dailySummaryLoading, setDailySummaryLoading] = useState(false);
 
@@ -387,10 +378,6 @@ function App() {
     localStorage.setItem('hims-dark-mode', darkMode);
   }, [darkMode]);
 
-  useEffect(() => {
-    localStorage.setItem('hims_sidebar_collapsed', sidebarCollapsed);
-  }, [sidebarCollapsed]);
-
   // Inactivity session expiration effect
   useEffect(() => {
     if (!token) return;
@@ -442,7 +429,7 @@ function App() {
   const navigateTo = (view, opTab = null) => {
     setCurrentView(view);
     if (opTab) setActiveOpTab(opTab);
-    setMobileMenuOpen(false);
+    setNavMenuOpen(false);
     window.scrollTo(0, 0);
   };
 
@@ -547,9 +534,22 @@ function App() {
       if (bellRef.current && !bellRef.current.contains(event.target)) {
         setBellOpen(false);
       }
+      if (navMenuRef.current && !navMenuRef.current.contains(event.target)) {
+        setNavMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setNavMenuOpen(false);
+        setBellOpen(false);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   // Fetch notifications (guarded by auth token)
@@ -722,7 +722,7 @@ function App() {
   }[currentView];
 
   return (
-    <div className={`hardware-hims-app rpk-app-shell ${darkMode ? 'dark-theme' : ''} ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}>
+    <div className={`hardware-hims-app rpk-app-shell ${darkMode ? 'dark-theme' : ''}`}>
       {/* Toast Notification Banner */}
       {toast && (
         <div className={`global-toast-notification ${toast.type}`} role="status">
@@ -736,239 +736,239 @@ function App() {
         </div>
       )}
 
-      {/* Mobile Drawer Backdrop */}
-      {mobileMenuOpen && (
-        <div
-          className="rpk-sidebar-backdrop"
-          onClick={() => setMobileMenuOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Deep-Plum Brand Navigation Sidebar */}
-      <aside className={`rpk-sidebar ${mobileMenuOpen ? 'is-mobile-open' : ''}`} aria-label="Primary navigation">
-        <div className="rpk-sidebar-brand">
-          <button
-            type="button"
-            className="rpk-btn-plain rpk-brand-trigger"
-            onClick={() => {
-              if (user && user.role !== 'USER') navigateTo('dashboard');
-            }}
-            style={{ cursor: user && user.role !== 'USER' ? 'pointer' : 'default' }}
-            title="Real Peekrah HIMS"
-          >
-            <span className="rpk-brand-badge">
-              <img src={logo} alt="Real Peekrah Logo" className="rpk-brand-logo" />
-            </span>
-            <span className="rpk-brand-copy">
-              <strong>Real Peekrah</strong>
-              <small>HIMS Workspace</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="rpk-btn-plain rpk-mobile-close"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-label="Close navigation menu"
-          >
-            <Icon name="x" size={18} />
-          </button>
-        </div>
-
-        <nav className="rpk-sidebar-nav">
-          {/* Primary Workspace Links */}
-          <div className="rpk-nav-group">
-            <span className="rpk-nav-group-label">Workspace</span>
-            {user && user.role !== 'USER' && (
-              <button
-                type="button"
-                className={`rpk-nav-item ${currentView === 'dashboard' ? 'is-active' : ''}`}
-                onClick={() => navigateTo('dashboard')}
-                title="Dashboard"
-              >
-                <span className="rpk-nav-icon"><Icon name="dashboard" size={18} /></span>
-                <span className="rpk-nav-text">Dashboard</span>
-              </button>
-            )}
-            {hasAccess('SALES') && (
-              <button
-                type="button"
-                className={`rpk-nav-item ${currentView === 'sales' ? 'is-active' : ''}`}
-                onClick={() => navigateTo('sales')}
-                title="Sales Terminal"
-              >
-                <span className="rpk-nav-icon"><Icon name="sales" size={18} /></span>
-                <span className="rpk-nav-text">Sales Terminal</span>
-              </button>
-            )}
-            {hasAccess('WAREHOUSE') && (
-              <button
-                type="button"
-                className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'log' ? 'is-active' : ''}`}
-                onClick={() => navigateTo('movement', 'log')}
-                title="Log Movement"
-              >
-                <span className="rpk-nav-icon"><Icon name="swap" size={18} /></span>
-                <span className="rpk-nav-text">Stock Movements</span>
-              </button>
-            )}
-          </div>
-
-          {/* Direct Operations Links */}
-          {(hasAccess('WAREHOUSE') || (user && user.role !== 'USER')) && (
-            <div className="rpk-nav-group">
-              <span className="rpk-nav-group-label">Operations</span>
-              {hasAccess('WAREHOUSE') && (
-                <>
-                  <button
-                    type="button"
-                    className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'register' ? 'is-active' : ''}`}
-                    onClick={() => navigateTo('movement', 'register')}
-                    title="Register Asset"
-                  >
-                    <span className="rpk-nav-icon"><Icon name="plusBox" size={17} /></span>
-                    <span className="rpk-nav-text">Register Asset</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'transfer' ? 'is-active' : ''}`}
-                    onClick={() => navigateTo('movement', 'transfer')}
-                    title="Stock Transfers"
-                  >
-                    <span className="rpk-nav-icon"><Icon name="truck" size={17} /></span>
-                    <span className="rpk-nav-text">Stock Transfers</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'category' ? 'is-active' : ''}`}
-                    onClick={() => navigateTo('movement', 'category')}
-                    title="Categories"
-                  >
-                    <span className="rpk-nav-icon"><Icon name="folder" size={17} /></span>
-                    <span className="rpk-nav-text">Categories</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'catalog' ? 'is-active' : ''}`}
-                    onClick={() => navigateTo('movement', 'catalog')}
-                    title="Catalog Registry"
-                  >
-                    <span className="rpk-nav-icon"><Icon name="warehouse" size={17} /></span>
-                    <span className="rpk-nav-text">Catalog Registry</span>
-                  </button>
-                </>
-              )}
-              {user && user.role !== 'USER' && (
-                <>
-                  <button
-                    type="button"
-                    className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'locations' ? 'is-active' : ''}`}
-                    onClick={() => navigateTo('movement', 'locations')}
-                    title="Facilities"
-                  >
-                    <span className="rpk-nav-icon"><Icon name="building" size={17} /></span>
-                    <span className="rpk-nav-text">Facilities</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'bulk' ? 'is-active' : ''}`}
-                    onClick={() => navigateTo('movement', 'bulk')}
-                    title="Bulk Import"
-                  >
-                    <span className="rpk-nav-icon"><Icon name="upload" size={17} /></span>
-                    <span className="rpk-nav-text">Bulk Import</span>
-                  </button>
-                </>
-              )}
-              {user && user.role === 'SUPER_ADMIN' && (
-                <button
-                  type="button"
-                  className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'users' ? 'is-active' : ''}`}
-                  onClick={() => navigateTo('movement', 'users')}
-                  title="User Admin"
-                >
-                  <span className="rpk-nav-icon"><Icon name="users" size={17} /></span>
-                  <span className="rpk-nav-text">Users &amp; Access</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Utility Tools */}
-          <div className="rpk-nav-group">
-            <span className="rpk-nav-group-label">Tools</span>
-            <button
-              type="button"
-              className="rpk-nav-item"
-              onClick={() => {
-                setSearchOpen(true);
-                setMobileMenuOpen(false);
-              }}
-              title="Query Inventory"
-            >
-              <span className="rpk-nav-icon"><Icon name="search" size={17} /></span>
-              <span className="rpk-nav-text">Query Inventory</span>
-            </button>
-            <button
-              type="button"
-              className="rpk-nav-item"
-              onClick={() => {
-                setManualOpen(true);
-                setMobileMenuOpen(false);
-              }}
-              title="User Manual"
-            >
-              <span className="rpk-nav-icon"><Icon name="book" size={17} /></span>
-              <span className="rpk-nav-text">User Manual</span>
-            </button>
-          </div>
-        </nav>
-
-        {/* Bottom User Profile & Sign Out */}
-        {user && (
-          <div className="rpk-sidebar-footer">
-            <div className="rpk-user-card" title={`${displayName} (${formatRoleLabel(user.role)})`}>
-              <span className="rpk-user-avatar">{userInitial}</span>
-              <div className="rpk-user-info">
-                <strong>{displayName}</strong>
-                <span>{formatRoleLabel(user.role)}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="rpk-nav-item rpk-logout-btn"
-              onClick={handleLogout}
-              title="Sign out"
-            >
-              <span className="rpk-nav-icon"><Icon name="logout" size={17} /></span>
-              <span className="rpk-nav-text">Sign out</span>
-            </button>
-          </div>
-        )}
-      </aside>
-
-      {/* Main Content Area */}
+      {/* Main Content Area (Full Width) */}
       <div className="rpk-main-area">
         {/* Clean Utility Top Bar */}
         <header className="rpk-topbar">
           <div className="rpk-topbar-left">
+            <div className="rpk-nav-menu-container" ref={navMenuRef}>
+              <button
+                type="button"
+                className={`rpk-icon-btn rpk-menu-btn ${navMenuOpen ? 'is-open' : ''}`}
+                onClick={() => {
+                  setNavMenuOpen(prev => {
+                    const next = !prev;
+                    if (next) setBellOpen(false);
+                    return next;
+                  });
+                }}
+                aria-expanded={navMenuOpen}
+                aria-haspopup="menu"
+                aria-label={navMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                title="Navigation menu"
+              >
+                <Icon name="menu" size={19} />
+              </button>
+
+              {navMenuOpen && (
+                <div className="rpk-nav-dropdown" role="menu" aria-label="Primary navigation">
+                  <div className="rpk-dropdown-brand">
+                    <button
+                      type="button"
+                      className="rpk-btn-plain rpk-brand-trigger"
+                      onClick={() => {
+                        if (user && user.role !== 'USER') navigateTo('dashboard');
+                      }}
+                      style={{ cursor: user && user.role !== 'USER' ? 'pointer' : 'default' }}
+                      title="Real Peekrah HIMS"
+                    >
+                      <span className="rpk-brand-badge">
+                        <img src={logo} alt="Real Peekrah Logo" className="rpk-brand-logo" />
+                      </span>
+                      <span className="rpk-brand-copy">
+                        <strong>Real Peekrah</strong>
+                        <small>HIMS Workspace</small>
+                      </span>
+                    </button>
+                  </div>
+
+                  <nav className="rpk-dropdown-nav">
+                    {/* Primary Workspace Links */}
+                    <div className="rpk-nav-group">
+                      <span className="rpk-nav-group-label">Workspace</span>
+                      {user && user.role !== 'USER' && (
+                        <button
+                          type="button"
+                          className={`rpk-nav-item ${currentView === 'dashboard' ? 'is-active' : ''}`}
+                          onClick={() => navigateTo('dashboard')}
+                          title="Dashboard"
+                        >
+                          <span className="rpk-nav-icon"><Icon name="dashboard" size={18} /></span>
+                          <span className="rpk-nav-text">Dashboard</span>
+                        </button>
+                      )}
+                      {hasAccess('SALES') && (
+                        <button
+                          type="button"
+                          className={`rpk-nav-item ${currentView === 'sales' ? 'is-active' : ''}`}
+                          onClick={() => navigateTo('sales')}
+                          title="Sales Terminal"
+                        >
+                          <span className="rpk-nav-icon"><Icon name="sales" size={18} /></span>
+                          <span className="rpk-nav-text">Sales Terminal</span>
+                        </button>
+                      )}
+                      {hasAccess('WAREHOUSE') && (
+                        <button
+                          type="button"
+                          className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'log' ? 'is-active' : ''}`}
+                          onClick={() => navigateTo('movement', 'log')}
+                          title="Log Movement"
+                        >
+                          <span className="rpk-nav-icon"><Icon name="swap" size={18} /></span>
+                          <span className="rpk-nav-text">Stock Movements</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Direct Operations Links */}
+                    {(hasAccess('WAREHOUSE') || (user && user.role !== 'USER')) && (
+                      <div className="rpk-nav-group">
+                        <span className="rpk-nav-group-label">Operations</span>
+                        {hasAccess('WAREHOUSE') && (
+                          <>
+                            <button
+                              type="button"
+                              className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'register' ? 'is-active' : ''}`}
+                              onClick={() => navigateTo('movement', 'register')}
+                              title="Register Asset"
+                            >
+                              <span className="rpk-nav-icon"><Icon name="plusBox" size={17} /></span>
+                              <span className="rpk-nav-text">Register Asset</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'transfer' ? 'is-active' : ''}`}
+                              onClick={() => navigateTo('movement', 'transfer')}
+                              title="Stock Transfers"
+                            >
+                              <span className="rpk-nav-icon"><Icon name="truck" size={17} /></span>
+                              <span className="rpk-nav-text">Stock Transfers</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'category' ? 'is-active' : ''}`}
+                              onClick={() => navigateTo('movement', 'category')}
+                              title="Categories"
+                            >
+                              <span className="rpk-nav-icon"><Icon name="folder" size={17} /></span>
+                              <span className="rpk-nav-text">Categories</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'catalog' ? 'is-active' : ''}`}
+                              onClick={() => navigateTo('movement', 'catalog')}
+                              title="Catalog Registry"
+                            >
+                              <span className="rpk-nav-icon"><Icon name="warehouse" size={17} /></span>
+                              <span className="rpk-nav-text">Catalog Registry</span>
+                            </button>
+                          </>
+                        )}
+                        {user && user.role !== 'USER' && (
+                          <>
+                            <button
+                              type="button"
+                              className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'locations' ? 'is-active' : ''}`}
+                              onClick={() => navigateTo('movement', 'locations')}
+                              title="Facilities"
+                            >
+                              <span className="rpk-nav-icon"><Icon name="building" size={17} /></span>
+                              <span className="rpk-nav-text">Facilities</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'bulk' ? 'is-active' : ''}`}
+                              onClick={() => navigateTo('movement', 'bulk')}
+                              title="Bulk Import"
+                            >
+                              <span className="rpk-nav-icon"><Icon name="upload" size={17} /></span>
+                              <span className="rpk-nav-text">Bulk Import</span>
+                            </button>
+                          </>
+                        )}
+                        {user && user.role === 'SUPER_ADMIN' && (
+                          <button
+                            type="button"
+                            className={`rpk-nav-item ${currentView === 'movement' && activeOpTab === 'users' ? 'is-active' : ''}`}
+                            onClick={() => navigateTo('movement', 'users')}
+                            title="User Admin"
+                          >
+                            <span className="rpk-nav-icon"><Icon name="users" size={17} /></span>
+                            <span className="rpk-nav-text">Users &amp; Access</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Utility Tools */}
+                    <div className="rpk-nav-group">
+                      <span className="rpk-nav-group-label">Tools</span>
+                      <button
+                        type="button"
+                        className="rpk-nav-item"
+                        onClick={() => {
+                          setSearchOpen(true);
+                          setNavMenuOpen(false);
+                        }}
+                        title="Query Inventory"
+                      >
+                        <span className="rpk-nav-icon"><Icon name="search" size={17} /></span>
+                        <span className="rpk-nav-text">Query Inventory</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="rpk-nav-item"
+                        onClick={() => {
+                          setManualOpen(true);
+                          setNavMenuOpen(false);
+                        }}
+                        title="User Manual"
+                      >
+                        <span className="rpk-nav-icon"><Icon name="book" size={17} /></span>
+                        <span className="rpk-nav-text">User Manual</span>
+                      </button>
+                    </div>
+                  </nav>
+
+                  {/* Bottom User Profile & Sign Out */}
+                  {user && (
+                    <div className="rpk-dropdown-footer">
+                      <div className="rpk-user-card" title={`${displayName} (${formatRoleLabel(user.role)})`}>
+                        <span className="rpk-user-avatar">{userInitial}</span>
+                        <div className="rpk-user-info">
+                          <strong>{displayName}</strong>
+                          <span>{formatRoleLabel(user.role)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="rpk-nav-item rpk-logout-btn"
+                        onClick={handleLogout}
+                        title="Sign out"
+                      >
+                        <span className="rpk-nav-icon"><Icon name="logout" size={17} /></span>
+                        <span className="rpk-nav-text">Sign out</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              className="rpk-icon-btn rpk-hamburger-btn"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
+              className="rpk-btn-plain rpk-topbar-brand-badge"
+              onClick={() => {
+                if (user && user.role !== 'USER') navigateTo('dashboard');
+              }}
+              style={{ cursor: user && user.role !== 'USER' ? 'pointer' : 'default' }}
+              title="Real Peekrah HIMS"
+              aria-label="Real Peekrah HIMS"
             >
-              <Icon name="menu" size={19} />
+              <img src={logo} alt="Real Peekrah Logo" className="rpk-brand-logo" />
             </button>
-            <button
-              type="button"
-              className="rpk-icon-btn rpk-collapse-btn"
-              onClick={() => setSidebarCollapsed(prev => !prev)}
-              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              <Icon name="panelLeft" size={18} />
-            </button>
+
             <div className="rpk-topbar-title">
               <h1>{viewMeta.title}</h1>
               <p>{viewMeta.subtitle}</p>
@@ -991,7 +991,13 @@ function App() {
               <button
                 type="button"
                 className="rpk-icon-btn"
-                onClick={() => setBellOpen(!bellOpen)}
+                onClick={() => {
+                  setBellOpen(prev => {
+                    const next = !prev;
+                    if (next) setNavMenuOpen(false);
+                    return next;
+                  });
+                }}
                 aria-label="System notifications"
                 title="Operational alerts"
               >
@@ -1477,9 +1483,10 @@ function App() {
           overflow-x: hidden;
         }
 
-        /* ================= Sidebar + Main Shell ================= */
+        /* ================= Full-Width Shell + Dropdown Nav Menu ================= */
         .rpk-app-shell {
           display: flex;
+          flex-direction: column;
           min-height: 100vh;
           min-height: 100dvh;
           background-color: var(--hw-bg);
@@ -1487,59 +1494,76 @@ function App() {
           transition: background-color 0.2s ease, color 0.2s ease;
         }
 
-        .rpk-sidebar {
-          width: 256px;
+        .rpk-nav-menu-container {
+          position: relative;
           flex-shrink: 0;
-          position: sticky;
-          top: 0;
-          height: 100vh;
-          height: 100dvh;
+        }
+
+        .rpk-menu-btn.is-open {
+          color: #ffffff;
+          border-color: var(--rpk-plum);
+          background: linear-gradient(135deg, var(--rpk-plum) 0%, var(--rpk-berry) 100%);
+        }
+
+        .rpk-topbar-brand-badge {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          background: #ffffff;
+          border: 1px solid var(--hw-border);
+          box-shadow: 0 2px 8px rgba(33, 7, 38, 0.12);
+          overflow: hidden;
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .rpk-nav-dropdown {
+          position: absolute;
+          top: calc(100% + 10px);
+          left: 0;
+          width: 276px;
+          max-width: calc(100vw - 24px);
+          max-height: calc(100dvh - 84px);
           background: linear-gradient(180deg, #210726 0%, #2f0b36 58%, #3c1041 100%);
           color: #f3eaf5;
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          border-radius: 14px;
+          box-shadow: 0 22px 48px -12px rgba(21, 7, 26, 0.5);
           display: flex;
           flex-direction: column;
-          border-right: 1px solid rgba(255, 255, 255, 0.06);
-          transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
-          z-index: 40;
           overflow: hidden;
+          z-index: 1100;
+          animation: fadeIn 0.16s ease-out;
         }
 
-        .hardware-hims-app.dark-theme .rpk-sidebar {
+        .hardware-hims-app.dark-theme .rpk-nav-dropdown {
           background: linear-gradient(180deg, #16041a 0%, #210726 62%, #2c0b31 100%);
-          border-right-color: rgba(255, 255, 255, 0.08);
+          border-color: rgba(255, 255, 255, 0.12);
         }
 
-        .rpk-app-shell.sidebar-is-collapsed .rpk-sidebar {
-          width: 72px;
-        }
-
-        .rpk-sidebar-brand {
-          height: 68px;
+        .rpk-dropdown-brand {
+          height: 60px;
           padding: 0 16px;
           display: flex;
           align-items: center;
-          justify-content: space-between;
           border-bottom: 1px solid rgba(255, 255, 255, 0.09);
           flex-shrink: 0;
-        }
-
-        .rpk-app-shell.sidebar-is-collapsed .rpk-sidebar-brand {
-          justify-content: center;
-          padding: 0;
         }
 
         .rpk-brand-trigger {
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 11px;
           color: inherit;
           text-align: left;
           min-width: 0;
         }
 
         .rpk-brand-badge {
-          width: 38px;
-          height: 38px;
+          width: 34px;
+          height: 34px;
           border-radius: 50%;
           background: #ffffff;
           border: 1.5px solid rgba(255, 255, 255, 0.9);
@@ -1581,28 +1605,14 @@ function App() {
           margin-top: 2px;
         }
 
-        .rpk-app-shell.sidebar-is-collapsed .rpk-brand-copy,
-        .rpk-app-shell.sidebar-is-collapsed .rpk-nav-group-label,
-        .rpk-app-shell.sidebar-is-collapsed .rpk-nav-text,
-        .rpk-app-shell.sidebar-is-collapsed .rpk-user-info {
-          display: none;
-        }
-
-        .rpk-mobile-close {
-          display: none;
-          color: #dfcbe4;
-          padding: 6px;
-          border-radius: 6px;
-        }
-
-        .rpk-sidebar-nav {
+        .rpk-dropdown-nav {
           flex: 1;
           overflow-y: auto;
           overflow-x: hidden;
-          padding: 16px 12px;
+          padding: 12px;
           display: flex;
           flex-direction: column;
-          gap: 20px;
+          gap: 16px;
         }
 
         .rpk-nav-group {
@@ -1612,7 +1622,7 @@ function App() {
         }
 
         .rpk-nav-group-label {
-          padding: 0 10px 6px;
+          padding: 0 10px 4px;
           font-size: 10px;
           font-weight: 700;
           text-transform: uppercase;
@@ -1639,11 +1649,6 @@ function App() {
           text-align: left;
           white-space: nowrap;
           transition: background-color 0.15s ease, color 0.15s ease;
-        }
-
-        .rpk-app-shell.sidebar-is-collapsed .rpk-nav-item {
-          justify-content: center;
-          padding: 10px 0;
         }
 
         .rpk-nav-item:hover {
@@ -1681,7 +1686,7 @@ function App() {
           opacity: 1;
         }
 
-        .rpk-sidebar-footer {
+        .rpk-dropdown-footer {
           padding: 12px;
           border-top: 1px solid rgba(255, 255, 255, 0.09);
           display: flex;
@@ -1698,11 +1703,6 @@ function App() {
           border-radius: 8px;
           background: rgba(255, 255, 255, 0.05);
           min-width: 0;
-        }
-
-        .rpk-app-shell.sidebar-is-collapsed .rpk-user-card {
-          justify-content: center;
-          padding: 8px 0;
         }
 
         .rpk-user-avatar {
@@ -1839,10 +1839,6 @@ function App() {
           color: var(--rpk-accent-text);
           border-color: var(--rpk-berry);
           background-color: var(--rpk-berry-soft);
-        }
-
-        .rpk-hamburger-btn {
-          display: none;
         }
 
         .rpk-search-pill {
@@ -2800,69 +2796,7 @@ function App() {
         ::-webkit-scrollbar-thumb:hover { background-color: rgba(176, 32, 80, 0.55); }
 
         /* ================= Mobile & Tablet ================= */
-        .rpk-sidebar-backdrop {
-          display: none;
-        }
-
         @media (max-width: 1024px) {
-          .rpk-sidebar {
-            position: fixed;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 268px !important;
-            transform: translateX(-100%);
-            box-shadow: none;
-          }
-
-          .rpk-sidebar.is-mobile-open {
-            transform: translateX(0);
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-          }
-
-          .rpk-app-shell.sidebar-is-collapsed .rpk-brand-copy,
-          .rpk-app-shell.sidebar-is-collapsed .rpk-nav-group-label,
-          .rpk-app-shell.sidebar-is-collapsed .rpk-nav-text,
-          .rpk-app-shell.sidebar-is-collapsed .rpk-user-info {
-            display: flex;
-          }
-
-          .rpk-app-shell.sidebar-is-collapsed .rpk-nav-group-label {
-            display: block;
-          }
-
-          .rpk-app-shell.sidebar-is-collapsed .rpk-nav-item,
-          .rpk-app-shell.sidebar-is-collapsed .rpk-user-card {
-            justify-content: flex-start;
-            padding: 9px 11px;
-          }
-
-          .rpk-app-shell.sidebar-is-collapsed .rpk-sidebar-brand {
-            justify-content: space-between;
-            padding: 0 16px;
-          }
-
-          .rpk-mobile-close {
-            display: inline-flex;
-          }
-
-          .rpk-sidebar-backdrop {
-            display: block;
-            position: fixed;
-            inset: 0;
-            background: rgba(18, 5, 22, 0.52);
-            backdrop-filter: blur(2px);
-            z-index: 35;
-          }
-
-          .rpk-collapse-btn {
-            display: none;
-          }
-
-          .rpk-hamburger-btn {
-            display: inline-flex;
-          }
-
           .rpk-topbar {
             padding: 0 16px;
           }
@@ -2902,6 +2836,14 @@ function App() {
         }
 
         @media (max-width: 640px) {
+          .rpk-topbar-brand-badge {
+            display: none;
+          }
+
+          .rpk-nav-dropdown {
+            width: min(296px, calc(100vw - 24px));
+          }
+
           .rpk-dashboard-intro h2 {
             font-size: 20px;
           }
@@ -2930,12 +2872,11 @@ function App() {
 
         /* Ensure clean print output when exporting executive PDF report */
         @media print {
-          .rpk-sidebar,
+          .rpk-nav-dropdown,
           .rpk-topbar,
           .rpk-banners,
           .hardware-footer,
           .rpk-dashboard-intro,
-          .rpk-sidebar-backdrop,
           .global-toast-notification {
             display: none !important;
           }
