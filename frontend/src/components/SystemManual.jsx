@@ -42,9 +42,9 @@ const ManualIcon = ({ name, size = 16 }) => {
 
 /**
  * SystemManual Component — Updated Real Peekrah HIMS User Guide
- * Reflects the redesigned login portal, collapsible sidebar shell, dashboard,
+ * Reflects the redesigned login portal, three-dash dropdown navigation menu, dashboard,
  * POS-style Sales Terminal, Stock Movements, Asset Registration, Transfers,
- * Categories, Facilities, Bulk Import, Users & Access, and Offline Sync.
+ * Catalog Registry, Categories, Facilities, Bulk Import, Users & Access, and Offline Sync.
  */
 const SystemManual = ({ isOpen, onClose }) => {
   const [activeSection, setActiveSection] = useState('overview');
@@ -57,14 +57,13 @@ const SystemManual = ({ isOpen, onClose }) => {
       id: 'overview',
       title: 'Workspace Overview',
       icon: 'home',
-      tags: 'login portal sidebar navigation dark mode dashboard query alerts kpi pdf report',
+      tags: 'login portal menu dropdown navigation dark mode dashboard query alerts kpi pdf report',
       content: (
         <div className="rpk-man-content">
           <h3>Real Peekrah HIMS Workspace</h3>
           <p>
             Sign in through the split-screen Real Peekrah staff gateway using your assigned username and password.
-            Once signed in, the deep-plum sidebar organizes every workflow by role, with a collapse toggle on desktop
-            and a slide-in drawer on tablets and phones.
+            Once signed in, every workflow is organized by role inside the three-dash dropdown menu at the top-left of the header, giving all screens full width on desktop, tablet, and phone.
           </p>
 
           <div className="rpk-man-diagram">
@@ -128,7 +127,7 @@ const SystemManual = ({ isOpen, onClose }) => {
         <div className="rpk-man-content">
           <h3>Friendly POS Sales Terminal</h3>
           <p>
-            Open <strong>Sales Terminal</strong> from the sidebar or dashboard quick actions. The workspace places a
+            Open <strong>Sales Terminal</strong> from the three-dash navigation menu or dashboard quick actions. The workspace places a
             searchable product catalog on the left beside a live checkout receipt on the right.
           </p>
           <ol className="man-steps">
@@ -176,7 +175,7 @@ const SystemManual = ({ isOpen, onClose }) => {
         <div className="rpk-man-content">
           <h3>Registering a New Hardware Asset</h3>
           <p>
-            Open <strong>Register Asset</strong> from the sidebar or tab strip. The guided 3-step form pairs with a
+            Open <strong>Register Asset</strong> from the three-dash navigation menu or tab strip. The guided 3-step form pairs with a
             <strong>Live Catalog Preview</strong> and <strong>Unit Economics</strong> panel on the right.
           </p>
           <ol className="man-steps">
@@ -232,7 +231,7 @@ const SystemManual = ({ isOpen, onClose }) => {
             </div>
           </div>
           <p className="mt-sm">
-            Admins can also inspect the full tabular inventory, export CSVs, and manage or decommission products under the <strong>Catalog</strong> tab in <strong>Warehouse Operations</strong>.
+            Admins can also open the <strong>Catalog Registry</strong> (from the navigation menu or the <strong>Catalog</strong> tab) to filter by stock health (All, Healthy, Low, Out), export CSVs, edit pricing and log quick stock adjustments in the split Manage modal, or retire products via the 2-step Decommission modal.
           </p>
         </div>
       )
