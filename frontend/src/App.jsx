@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import ProductSearch from './components/ProductSearch';
 import DailyLedgerSummary from './components/DailyLedgerSummary';
 import StockMovementForm from './components/StockMovementForm';
@@ -15,6 +15,13 @@ import SystemManual from './components/SystemManual';
 import Login from './components/Login';
 import UserAdmin from './components/UserAdmin';
 import ResetDefaultAdminForm from './components/ResetDefaultAdminForm';
+import SeasonalGreeting from './components/SeasonalGreeting';
+import {
+  getSeasonalGreeting,
+  isSeasonalGreetingDismissed,
+  dismissSeasonalGreeting,
+  clearSeasonalDismissals
+} from './utils/seasonalGreetings';
 import logo from './assets/Logo.png';
 
 // Global Fetch Interceptor to automatically inject JWT token headers and handle auto-logout
@@ -323,6 +330,11 @@ function App() {
   });
 
   const [requiresReset, setRequiresReset] = useState(localStorage.getItem('hims_requires_reset') === 'true');
+  const seasonalGreeting = useMemo(() => getSeasonalGreeting(), [token]);
+  const [seasonalDismissed, setSeasonalDismissed] = useState(() => {
+    const active = getSeasonalGreeting();
+    return active ? isSeasonalGreetingDismissed(active) : false;
+  });
   const [lowStockProducts, setLowStockProducts] = useState([]);
   const [preselectedProductId, setPreselectedProductId] = useState(null);
   const [bellOpen, setBellOpen] = useState(false);
@@ -368,6 +380,8 @@ function App() {
     localStorage.removeItem('hims_user');
     localStorage.removeItem('hims_requires_reset');
     localStorage.removeItem('hims_last_activity');
+    clearSeasonalDismissals();
+    setSeasonalDismissed(false);
     setToken(null);
     setUser(null);
     setRequiresReset(false);
@@ -669,11 +683,20 @@ function App() {
     }
   };
 
+  const handleDismissSeasonal = () => {
+    if (seasonalGreeting) {
+      dismissSeasonalGreeting(seasonalGreeting);
+    }
+    setSeasonalDismissed(true);
+  };
+
   if (!token) {
     return (
       <Login
         onLoginSuccess={(t, u, reset) => {
           localStorage.setItem('hims_last_activity', Date.now().toString());
+          clearSeasonalDismissals();
+          setSeasonalDismissed(false);
           setToken(t);
           setUser(u);
           setRequiresReset(!!reset);
@@ -1122,6 +1145,18 @@ function App() {
 
         {/* Main Workspace Canvas */}
         <main className="hardware-workspace">
+          {seasonalGreeting && !seasonalDismissed && (
+            <div className="rpk-seasonal-slot">
+              <SeasonalGreeting
+                greeting={seasonalGreeting}
+                variant="banner"
+                userName={displayName}
+                onDismiss={handleDismissSeasonal}
+                darkMode={darkMode}
+              />
+            </div>
+          )}
+
           {currentView === 'dashboard' ? (
             <div className="rpk-dashboard-stack">
               {/* Greeting & Quick Actions Row */}
@@ -2875,6 +2910,7 @@ function App() {
           .rpk-nav-dropdown,
           .rpk-topbar,
           .rpk-banners,
+          .rpk-seasonal-slot,
           .hardware-footer,
           .rpk-dashboard-intro,
           .global-toast-notification {

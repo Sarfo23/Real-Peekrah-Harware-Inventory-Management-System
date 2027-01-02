@@ -1,5 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import logo from '../assets/Logo.png';
+import SeasonalGreeting from './SeasonalGreeting';
+import { getSeasonalGreeting } from '../utils/seasonalGreetings';
 
 /**
  * Login Component
@@ -19,6 +21,7 @@ const Login = ({ onLoginSuccess }) => {
 
   const successTimerRef = useRef(null);
   const shakeTimerRef = useRef(null);
+  const seasonalGreeting = useMemo(() => getSeasonalGreeting(), []);
 
   useEffect(() => {
     return () => {
@@ -233,6 +236,10 @@ const Login = ({ onLoginSuccess }) => {
               data-shake-tick={shakeCount}
               aria-labelledby="login-heading"
             >
+              {seasonalGreeting && (
+                <SeasonalGreeting greeting={seasonalGreeting} variant="login" />
+              )}
+
               <div className="form-heading">
                 <span className="form-eyebrow">Staff Sign In</span>
                 <h2 id="login-heading">Welcome back</h2>
