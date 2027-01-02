@@ -337,6 +337,14 @@ function App() {
   });
   const [lowStockProducts, setLowStockProducts] = useState([]);
   const [preselectedProductId, setPreselectedProductId] = useState(null);
+  const [movementTarget, setMovementTarget] = useState(null);
+  const [salesTarget, setSalesTarget] = useState(null);
+  const [ledgerTarget, setLedgerTarget] = useState(null);
+  const [salesReportTarget, setSalesReportTarget] = useState(null);
+  const [searchInitialQuery, setSearchInitialQuery] = useState('');
+  const [searchAutoExpandProductId, setSearchAutoExpandProductId] = useState(null);
+  const navNonceRef = useRef(0);
+  const readNotificationIdsRef = useRef(new Set());
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const bellRef = useRef(null);
@@ -381,7 +389,14 @@ function App() {
     localStorage.removeItem('hims_requires_reset');
     localStorage.removeItem('hims_last_activity');
     clearSeasonalDismissals();
+    readNotificationIdsRef.current.clear();
     setSeasonalDismissed(false);
+    setMovementTarget(null);
+    setSalesTarget(null);
+    setLedgerTarget(null);
+    setSalesReportTarget(null);
+    setSearchInitialQuery('');
+    setSearchAutoExpandProductId(null);
     setToken(null);
     setUser(null);
     setRequiresReset(false);
@@ -440,11 +455,13 @@ function App() {
     };
   }, [token]);
 
-  const navigateTo = (view, opTab = null) => {
+  const navigateTo = (view, opTab = null, skipScrollTop = false) => {
     setCurrentView(view);
     if (opTab) setActiveOpTab(opTab);
     setNavMenuOpen(false);
-    window.scrollTo(0, 0);
+    if (!skipScrollTop) {
+      window.scrollTo(0, 0);
+    }
   };
 
   useEffect(() => {
@@ -587,25 +604,52 @@ function App() {
           setLowStockProducts(lowProds);
 
           lowProds.forEach(p => {
+            const notifId = `low-stock-${p.id}`;
+            const qty = Number(p.quantity || 0);
             alerts.push({
-              id: `low-stock-${p.id}`,
+              id: notifId,
               type: 'low-stock',
               productId: p.id,
+              productName: p.name,
               sku: p.sku,
-              title: 'Critical Low Stock Alert',
-              message: `"${p.name}" (${p.sku}) is below threshold. Stock: ${p.quantity} (Min: ${p.low_stock_threshold}).`,
+              quantity: qty,
+              threshold: Number(p.low_stock_threshold || 0),
+              title: qty <= 0 ? 'Out of Stock Alert' : 'Critical Low Stock Alert',
+              message:
+                qty <= 0
+                  ? `"${p.name}" (${p.sku}) is out of stock (Min: ${p.low_stock_threshold}).`
+                  : `"${p.name}" (${p.sku}) is below threshold. Stock: ${qty} (Min: ${p.low_stock_threshold}).`,
               timestamp: p.created_at || new Date(),
-              unread: true
+              unread: !readNotificationIdsRef.current.has(notifId)
             });
           });
 
           const recentTxs = txs.slice(0, 10);
           recentTxs.forEach(t => {
+            const isSale = Number(t.is_sale) === 1;
+            const isInbound = t.type === 'IN';
+            const qty = Number(t.quantity || 0);
+            const unitLabel = qty === 1 ? 'unit' : 'units';
             alerts.push({
               id: `tx-${t.id}`,
               type: 'transaction',
-              title: t.type === 'IN' ? 'Replenishment Recorded' : 'Outbound Dispatch',
-              message: `${t.type === 'IN' ? 'Restocked' : 'Dispatched'} ${t.quantity} units of ${t.product_name} (${t.sku}) at ${t.warehouse_name}.`,
+              transactionId: t.id,
+              productId: t.product_id,
+              warehouseId: t.warehouse_id,
+              productName: t.product_name,
+              warehouseName: t.warehouse_name,
+              warehouseType: t.warehouse_type,
+              sku: t.sku,
+              txType: t.type,
+              isSale,
+              title: isSale
+                ? 'Sale Recorded'
+                : isInbound
+                  ? 'Replenishment Recorded'
+                  : 'Outbound Dispatch',
+              message: isSale
+                ? `Sold ${qty} ${unitLabel} of ${t.product_name} (${t.sku}) at ${t.warehouse_name}.`
+                : `${isInbound ? 'Restocked' : 'Dispatched'} ${qty} ${unitLabel} of ${t.product_name} (${t.sku}) at ${t.warehouse_name}.`,
               timestamp: t.timestamp,
               unread: false
             });
@@ -649,21 +693,144 @@ function App() {
     fetchDailySummary();
   }, [refreshKey, token, requiresReset, currentView, user]);
 
-  const handleNotificationClick = (n) => {
-    if (n.type === 'low-stock') {
-      navigateTo('movement', 'log');
-      setPreselectedProductId(n.productId);
-      setBellOpen(false);
+  const nextNavNonce = () => {
+    navNonceRef.current += 1;
+    return navNonceRef.current;
+  };
+
+  const openBlankSearch = () => {
+    setSearchInitialQuery('');
+    setSearchAutoExpandProductId(null);
+    setSearchOpen(true);
+  };
+
+  const closeSearchModal = () => {
+    setSearchOpen(false);
+    setSearchInitialQuery('');
+    setSearchAutoExpandProductId(null);
+  };
+
+  const openProductInQueryModal = (productName, sku, productId, noticeText = '') => {
+    const cleanName = typeof productName === 'string' ? productName.trim() : '';
+    const cleanSku = typeof sku === 'string' ? sku.trim() : '';
+    const query = cleanName.length >= 2 ? cleanName : (cleanSku.length >= 2 ? cleanSku : '');
+    setSearchInitialQuery(query);
+    setSearchAutoExpandProductId(productId || null);
+    setSearchOpen(true);
+    if (noticeText) {
+      showToast(noticeText, 'info');
     }
+  };
+
+  const getNotificationActionLabel = (n) => {
+    if (n.type === 'low-stock') {
+      return hasAccess('WAREHOUSE') ? 'Restock' : 'View';
+    }
+    const isAdmin = user && user.role !== 'USER';
+    if (isAdmin) {
+      return n.isSale && hasAccess('SALES') ? 'View sale' : 'View ledger';
+    }
+    if ((n.isSale && hasAccess('SALES')) || hasAccess('WAREHOUSE')) {
+      return 'Open item';
+    }
+    return 'View';
+  };
+
+  const handleNotificationClick = (n) => {
+    setBellOpen(false);
     markAsRead(n.id);
+
+    if (n.type === 'low-stock') {
+      if (hasAccess('WAREHOUSE')) {
+        setMovementTarget({
+          productId: n.productId,
+          warehouseId: null,
+          mode: 'IN',
+          nonce: nextNavNonce()
+        });
+        navigateTo('movement', 'log', true);
+      } else {
+        openProductInQueryModal(
+          n.productName,
+          n.sku,
+          n.productId,
+          `Warehouse access is required to restock "${n.productName || n.sku}". Showing live stock levels.`
+        );
+      }
+      return;
+    }
+
+    if (n.type === 'transaction') {
+      const isAdmin = user && user.role !== 'USER';
+      if (isAdmin) {
+        if (n.isSale && hasAccess('SALES')) {
+          setSalesReportTarget({
+            transactionId: n.transactionId,
+            timestamp: n.timestamp,
+            nonce: nextNavNonce()
+          });
+        } else {
+          setLedgerTarget({
+            transactionId: n.transactionId,
+            nonce: nextNavNonce()
+          });
+        }
+        navigateTo('dashboard', null, true);
+        return;
+      }
+
+      // Standard USER role lands on Sales Terminal or Warehouse Operations (no Dashboard access)
+      if (n.isSale && hasAccess('SALES') && n.productId && n.warehouseId) {
+        setSalesTarget({
+          productId: n.productId,
+          warehouseId: n.warehouseId,
+          productName: n.productName,
+          sku: n.sku,
+          nonce: nextNavNonce()
+        });
+        navigateTo('sales', null, true);
+      } else if (hasAccess('WAREHOUSE') && n.productId) {
+        setMovementTarget({
+          productId: n.productId,
+          warehouseId: n.warehouseId || null,
+          mode: n.txType === 'OUT' ? 'OUT' : 'IN',
+          nonce: nextNavNonce()
+        });
+        navigateTo('movement', 'log', true);
+      } else {
+        openProductInQueryModal(n.productName, n.sku, n.productId);
+      }
+    }
+  };
+
+  const handleSalesReportFallback = (target) => {
+    if (target && target.transactionId) {
+      setLedgerTarget({
+        transactionId: target.transactionId,
+        nonce: nextNavNonce()
+      });
+    }
+  };
+
+  const handleSalesTargetMissing = (target) => {
+    openProductInQueryModal(
+      target?.productName,
+      target?.sku,
+      target?.productId,
+      `"${target?.productName || 'That item'}" is not currently in stock at that shop. Showing inventory search.`
+    );
   };
 
   const markAsRead = (id) => {
+    readNotificationIdsRef.current.add(id);
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, unread: false } : n));
   };
 
   const markAllAsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
+    setNotifications(prev => {
+      prev.forEach(n => readNotificationIdsRef.current.add(n.id));
+      return prev.map(n => ({ ...n, unread: false }));
+    });
   };
 
   const showToast = (message, type = 'success') => {
@@ -750,7 +917,7 @@ function App() {
       {toast && (
         <div className={`global-toast-notification ${toast.type}`} role="status">
           <span className="toast-icon">
-            <Icon name={toast.type === 'success' ? 'check' : 'alert'} size={16} />
+            <Icon name={toast.type === 'success' ? 'check' : toast.type === 'info' ? 'search' : 'alert'} size={16} />
           </span>
           <span className="toast-message">{toast.message}</span>
           <button type="button" className="rpk-btn-plain toast-close" onClick={() => setToast(null)} aria-label="Dismiss notification">
@@ -931,7 +1098,7 @@ function App() {
                         type="button"
                         className="rpk-nav-item"
                         onClick={() => {
-                          setSearchOpen(true);
+                          openBlankSearch();
                           setNavMenuOpen(false);
                         }}
                         title="Query Inventory"
@@ -1002,7 +1169,7 @@ function App() {
             <button
               type="button"
               className="rpk-search-pill"
-              onClick={() => setSearchOpen(true)}
+              onClick={openBlankSearch}
               title="Open Real-Time Inventory Query"
             >
               <Icon name="search" size={15} />
@@ -1045,39 +1212,61 @@ function App() {
                       <p className="no-notifications">All clear — no operational alerts.</p>
                     ) : (
                       <div className="notifications-list">
-                        {notifications.map(n => (
-                          <div
-                            key={n.id}
-                            className={`notification-item ${n.unread ? 'unread' : ''} ${n.type}`}
-                            onClick={() => handleNotificationClick(n)}
-                          >
-                            <div className={`notification-icon ${n.type === 'low-stock' ? 'is-alert' : 'is-tx'}`}>
-                              <Icon name={n.type === 'low-stock' ? 'alert' : 'swap'} size={15} />
-                            </div>
-                            <div className="notification-details">
-                              <div className="notification-title-row">
-                                <span className="notification-title">{n.title}</span>
-                                {n.unread && <span className="unread-dot"></span>}
+                        {notifications.map(n => {
+                          const iconType =
+                            n.type === 'low-stock'
+                              ? 'is-alert'
+                              : n.isSale
+                                ? 'is-sale'
+                                : n.txType === 'IN'
+                                  ? 'is-in'
+                                  : 'is-tx';
+                          const iconName =
+                            n.type === 'low-stock'
+                              ? 'alert'
+                              : n.isSale
+                                ? 'sales'
+                                : 'swap';
+                          return (
+                            <div
+                              key={n.id}
+                              role="button"
+                              tabIndex={0}
+                              className={`notification-item ${n.unread ? 'unread' : ''} ${n.type}`}
+                              onClick={() => handleNotificationClick(n)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleNotificationClick(n);
+                                }
+                              }}
+                            >
+                              <div className={`notification-icon ${iconType}`}>
+                                <Icon name={iconName} size={15} />
                               </div>
-                              <p className="notification-msg">{n.message}</p>
-                              <span className="notification-time">
-                                {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            </div>
-                            {n.type === 'low-stock' && (
+                              <div className="notification-details">
+                                <div className="notification-title-row">
+                                  <span className="notification-title">{n.title}</span>
+                                  {n.unread && <span className="unread-dot"></span>}
+                                </div>
+                                <p className="notification-msg">{n.message}</p>
+                                <span className="notification-time">
+                                  {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
                               <button
                                 type="button"
-                                className="rpk-btn-plain notification-resolve-btn"
+                                className={`rpk-btn-plain ${n.type === 'low-stock' ? 'notification-resolve-btn' : 'notification-link-btn'}`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleNotificationClick(n);
                                 }}
                               >
-                                Restock
+                                {getNotificationActionLabel(n)}
                               </button>
-                            )}
-                          </div>
-                        ))}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1131,9 +1320,17 @@ function App() {
                 type="button"
                 className="rpk-btn-plain alert-action-btn"
                 onClick={() => {
-                  navigateTo('movement', 'log');
                   if (lowStockProducts.length > 0) {
-                    setPreselectedProductId(lowStockProducts[0].id);
+                    const first = lowStockProducts[0];
+                    handleNotificationClick({
+                      id: `low-stock-${first.id}`,
+                      type: 'low-stock',
+                      productId: first.id,
+                      productName: first.name,
+                      sku: first.sku
+                    });
+                  } else {
+                    navigateTo('movement', 'log');
                   }
                 }}
               >
@@ -1212,7 +1409,12 @@ function App() {
                 </div>
                 <div className="panel-body">
                   {hasAccess('SALES') ? (
-                    <AnalyticsDashboard key={`analytics-${refreshKey}`} />
+                    <AnalyticsDashboard
+                      key={`analytics-${refreshKey}`}
+                      focusTarget={salesReportTarget}
+                      onClearFocusTarget={() => setSalesReportTarget(null)}
+                      onTargetFallback={handleSalesReportFallback}
+                    />
                   ) : (
                     <div className="rpk-restricted-state">
                       <Icon name="lock" size={20} />
@@ -1238,6 +1440,8 @@ function App() {
                     key={`audit-${refreshKey}`}
                     warehouseBreakdown={dailySummary?.warehouseBreakdown || []}
                     throughputLoading={dailySummaryLoading}
+                    focusTarget={ledgerTarget}
+                    onClearFocusTarget={() => setLedgerTarget(null)}
                   />
                 </div>
               </section>
@@ -1265,6 +1469,9 @@ function App() {
               <SalesForm
                 key={`sales-${refreshKey}`}
                 onTransactionComplete={handleTransactionComplete}
+                focusTarget={salesTarget}
+                onClearFocusTarget={() => setSalesTarget(null)}
+                onTargetMissing={handleSalesTargetMissing}
               />
 
               <div className="view-footer-info">
@@ -1373,6 +1580,8 @@ function App() {
                 <StockMovementForm
                   key={`movement-${refreshKey}`}
                   preselectedProductId={preselectedProductId}
+                  focusTarget={movementTarget}
+                  onClearFocusTarget={() => setMovementTarget(null)}
                   onTransactionComplete={handleTransactionComplete}
                 />
               ) : activeOpTab === 'register' ? (
@@ -1435,7 +1644,7 @@ function App() {
 
       {/* Real-Time Search Modal */}
       {searchOpen && (
-        <div className="search-modal-overlay" onClick={() => setSearchOpen(false)}>
+        <div className="search-modal-overlay" onClick={closeSearchModal}>
           <div className="search-modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="search-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1444,12 +1653,16 @@ function App() {
                 </span>
                 <h2>Real-Time Inventory Query</h2>
               </div>
-              <button type="button" className="rpk-btn-plain close-modal-btn" onClick={() => setSearchOpen(false)} aria-label="Close search modal">
+              <button type="button" className="rpk-btn-plain close-modal-btn" onClick={closeSearchModal} aria-label="Close search modal">
                 <Icon name="x" size={20} />
               </button>
             </div>
             <div className="search-modal-body">
-              <ProductSearch key={`global-search-${refreshKey}`} />
+              <ProductSearch
+                key={`global-search-${refreshKey}-${searchInitialQuery}-${searchAutoExpandProductId || ''}`}
+                initialQuery={searchInitialQuery}
+                autoExpandProductId={searchAutoExpandProductId}
+              />
             </div>
           </div>
         </div>
@@ -2007,6 +2220,12 @@ function App() {
           background-color: var(--hw-bg-light);
         }
 
+        .notification-item:focus-visible {
+          outline: 2px solid var(--rpk-plum);
+          outline-offset: -2px;
+          background-color: var(--hw-bg-light);
+        }
+
         .notification-item.unread {
           background-color: var(--rpk-berry-soft);
         }
@@ -2026,6 +2245,16 @@ function App() {
           color: #dc2626;
         }
 
+        .notification-icon.is-sale {
+          background: var(--rpk-berry-soft);
+          color: var(--rpk-berry);
+        }
+
+        .notification-icon.is-in {
+          background: #ecfdf5;
+          color: #059669;
+        }
+
         .notification-icon.is-tx {
           background: var(--rpk-plum-soft);
           color: var(--rpk-accent-text);
@@ -2034,6 +2263,16 @@ function App() {
         .hardware-hims-app.dark-theme .notification-icon.is-alert {
           background: rgba(220, 38, 38, 0.2);
           color: #fca5a5;
+        }
+
+        .hardware-hims-app.dark-theme .notification-icon.is-sale {
+          background: rgba(176, 32, 80, 0.22);
+          color: #f48cb0;
+        }
+
+        .hardware-hims-app.dark-theme .notification-icon.is-in {
+          background: rgba(5, 150, 105, 0.2);
+          color: #34d399;
         }
 
         .notification-details {
@@ -2086,10 +2325,38 @@ function App() {
           font-size: 11px;
           font-weight: 600;
           flex-shrink: 0;
+          white-space: nowrap;
         }
 
         .notification-resolve-btn:hover {
           background-color: var(--rpk-berry-hover);
+        }
+
+        .notification-link-btn {
+          align-self: center;
+          background-color: var(--rpk-plum-soft);
+          color: var(--rpk-accent-text);
+          border: 1px solid var(--hw-border);
+          border-radius: 6px;
+          padding: 5px 9px;
+          font-size: 11px;
+          font-weight: 600;
+          flex-shrink: 0;
+          white-space: nowrap;
+          transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+
+        .notification-item:hover .notification-link-btn,
+        .notification-link-btn:hover {
+          border-color: var(--rpk-plum);
+          background-color: var(--rpk-berry-soft);
+          color: var(--rpk-berry);
+        }
+
+        .hardware-hims-app.dark-theme .notification-item:hover .notification-link-btn,
+        .hardware-hims-app.dark-theme .notification-link-btn:hover {
+          color: #f48cb0;
+          border-color: #d94c7a;
         }
 
         /* ================= Banners ================= */
@@ -2796,6 +3063,18 @@ function App() {
           color: #991b1b;
           border: 1px solid #fecaca;
           border-left: 4px solid #dc2626;
+        }
+
+        .global-toast-notification.info {
+          background-color: var(--rpk-plum-soft);
+          color: var(--rpk-accent-text);
+          border: 1px solid #dec8e4;
+          border-left: 4px solid var(--rpk-plum);
+        }
+
+        .hardware-hims-app.dark-theme .global-toast-notification.info {
+          border-color: rgba(217, 76, 122, 0.35);
+          border-left-color: #d94c7a;
         }
 
         .toast-icon { display: inline-flex; flex-shrink: 0; }

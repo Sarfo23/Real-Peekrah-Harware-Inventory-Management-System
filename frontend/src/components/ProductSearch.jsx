@@ -1,18 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 /**
  * ProductSearch Component
  * Fetches and displays products with total quantity and warehouse-wise stock breakdown.
  */
-const ProductSearch = () => {
-  const [query, setQuery] = useState('');
+const ProductSearch = ({ initialQuery = '', autoExpandProductId = null }) => {
+  const [query, setQuery] = useState(initialQuery);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [expandedProductId, setExpandedProductId] = useState(null);
+  const skipNextDebounceRef = useRef(Boolean(initialQuery && initialQuery.trim().length >= 2));
 
   // Function to fetch products based on search query
-  const fetchProducts = async (searchQuery) => {
+  const fetchProducts = async (searchQuery, expandId = null) => {
     setLoading(true);
     setError(null);
     try {
@@ -22,6 +23,11 @@ const ProductSearch = () => {
       }
       const data = await response.json();
       setProducts(data);
+      if (expandId && data.some((p) => Number(p.id) === Number(expandId))) {
+        setExpandedProductId(Number(expandId));
+      } else if (data.length === 1 && expandId !== null) {
+        setExpandedProductId(data[0].id);
+      }
     } catch (err) {
       setError(err.message);
       setProducts([]);
@@ -30,8 +36,23 @@ const ProductSearch = () => {
     }
   };
 
+  // Run immediate search when opened from a notification link
+  useEffect(() => {
+    const clean = (initialQuery || '').trim();
+    if (clean.length >= 2) {
+      skipNextDebounceRef.current = true;
+      setQuery(clean);
+      fetchProducts(clean, autoExpandProductId);
+    }
+  }, [initialQuery, autoExpandProductId]);
+
   // Debounced search
   useEffect(() => {
+    if (skipNextDebounceRef.current) {
+      skipNextDebounceRef.current = false;
+      return undefined;
+    }
+
     const delayDebounceFn = setTimeout(() => {
       if (query.length >= 2) {
         fetchProducts(query);

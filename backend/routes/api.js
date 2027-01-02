@@ -57,9 +57,13 @@ router.get('/transactions/history', async (req, res) => {
     const [rows] = await db.execute(`
       SELECT 
         t.id,
+        t.product_id,
+        t.warehouse_id,
+        t.is_sale,
         p.name as product_name,
         p.sku,
         w.name as warehouse_name,
+        w.type as warehouse_type,
         t.type,
         t.quantity,
         t.timestamp,

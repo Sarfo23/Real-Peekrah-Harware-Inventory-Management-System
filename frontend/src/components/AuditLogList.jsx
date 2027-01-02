@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 const formatGHS = (value) => {
   const num = parseFloat(value);
@@ -21,12 +21,31 @@ const formatCount = (value) => {
  *  - Daily Shop Sales Ledger (aggregated outlet sales + CSV export)
  *  - Today's Warehouse Throughput (optional live breakdown passed from dashboard shell)
  */
-const AuditLogList = ({ warehouseBreakdown = null, throughputLoading = false }) => {
+const AuditLogList = ({
+  warehouseBreakdown = null,
+  throughputLoading = false,
+  focusTarget = null,
+  onClearFocusTarget
+}) => {
   const [activeTab, setActiveTab] = useState('ledger'); // 'ledger' | 'sales' | 'throughput'
   const [logs, setLogs] = useState([]);
   const [salesSummary, setSalesSummary] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [highlightedTxId, setHighlightedTxId] = useState(null);
+
+  const sectionRef = useRef(null);
+  const tableWrapperRef = useRef(null);
+  const pendingTxRef = useRef(null);
+  const lastHandledNonceRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+  const refetchedForPendingRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
 
   const fetchLogs = async () => {
     setLoading(true);
@@ -69,6 +88,70 @@ const AuditLogList = ({ warehouseBreakdown = null, throughputLoading = false }) 
       fetchSalesSummary();
     }
   }, [activeTab]);
+
+  // Accept deep-link focus target for a specific transaction row
+  useEffect(() => {
+    if (!focusTarget || !focusTarget.transactionId) return;
+    if (lastHandledNonceRef.current === focusTarget.nonce) return;
+
+    lastHandledNonceRef.current = focusTarget.nonce;
+    pendingTxRef.current = focusTarget;
+    refetchedForPendingRef.current = false;
+
+    if (activeTab !== 'ledger') {
+      setActiveTab('ledger');
+    } else if (!loading && logs.length > 0 && !logs.some((l) => Number(l.id) === Number(focusTarget.transactionId))) {
+      refetchedForPendingRef.current = true;
+      fetchLogs();
+    }
+  }, [focusTarget, activeTab, loading, logs]);
+
+  // Scroll & pulse-highlight the targeted transaction row once loaded
+  useEffect(() => {
+    const pending = pendingTxRef.current;
+    if (!pending || activeTab !== 'ledger' || loading) return;
+
+    const targetId = Number(pending.transactionId);
+    const matched = logs.find((l) => Number(l.id) === targetId);
+
+    if (!matched) {
+      if (!refetchedForPendingRef.current && logs.length > 0) {
+        refetchedForPendingRef.current = true;
+        fetchLogs();
+        return;
+      }
+      pendingTxRef.current = null;
+      if (onClearFocusTarget) onClearFocusTarget();
+      return;
+    }
+
+    pendingTxRef.current = null;
+    setHighlightedTxId(targetId);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setHighlightedTxId(null), 4000);
+
+    requestAnimationFrame(() => {
+      const wrapper = tableWrapperRef.current;
+      if (wrapper) {
+        const row = wrapper.querySelector(`tr[data-tx-id="${targetId}"]`);
+        if (row) {
+          const wrapperRect = wrapper.getBoundingClientRect();
+          const rowRect = row.getBoundingClientRect();
+          const top =
+            wrapper.scrollTop +
+            (rowRect.top - wrapperRect.top) -
+            wrapper.clientHeight / 2 +
+            rowRect.height / 2;
+          wrapper.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+      }
+      if (sectionRef.current) {
+        sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    if (onClearFocusTarget) onClearFocusTarget();
+  }, [activeTab, loading, logs, onClearFocusTarget]);
 
   const exportToCSV = () => {
     const headers = ['Timestamp', 'Product Name', 'UMO', 'Warehouse', 'Type', 'Quantity', 'Competitor Sourced', 'Competitor Cost', 'Competitor Selling Price', 'Discount (GH₵)'];
@@ -126,7 +209,7 @@ const AuditLogList = ({ warehouseBreakdown = null, throughputLoading = false }) 
   const hasThroughputTab = Array.isArray(warehouseBreakdown);
 
   return (
-    <div className="audit-hub">
+    <div className="audit-hub" ref={sectionRef}>
       <div className="hub-toolbar">
         <div className="hub-tabs" role="tablist" aria-label="Audit ledger views">
           <button
@@ -237,7 +320,7 @@ const AuditLogList = ({ warehouseBreakdown = null, throughputLoading = false }) 
           )}
 
           {!loading && !error && activeTab === 'ledger' && logs.length > 0 && (
-            <div className="table-wrapper">
+            <div className="table-wrapper" ref={tableWrapperRef}>
               <table className="audit-table">
                 <thead>
                   <tr>
@@ -251,7 +334,11 @@ const AuditLogList = ({ warehouseBreakdown = null, throughputLoading = false }) 
                 </thead>
                 <tbody>
                   {logs.map((log) => (
-                    <tr key={log.id}>
+                    <tr
+                      key={log.id}
+                      data-tx-id={log.id}
+                      className={Number(highlightedTxId) === Number(log.id) ? 'is-highlighted' : ''}
+                    >
                       <td className="timestamp-cell">{new Date(log.timestamp).toLocaleString()}</td>
                       <td>
                         <div className="product-cell">
@@ -452,6 +539,41 @@ const AuditLogList = ({ warehouseBreakdown = null, throughputLoading = false }) 
 
         .audit-table tbody tr:last-child td {
           border-bottom: none;
+        }
+
+        .audit-table tbody tr.is-highlighted {
+          background-color: #fdf2f6;
+          animation: ledgerRowPulse 1.2s ease-in-out 3;
+        }
+
+        .audit-table tbody tr.is-highlighted td:first-child {
+          box-shadow: inset 3px 0 0 var(--rpk-berry, #b02050);
+        }
+
+        :global(.dark-theme) .audit-table tbody tr.is-highlighted {
+          background-color: rgba(176, 32, 80, 0.22);
+        }
+
+        @keyframes ledgerRowPulse {
+          0%, 100% {
+            background-color: #fdf2f6;
+          }
+          50% {
+            background-color: #fce7f3;
+          }
+        }
+
+        :global(.dark-theme) .audit-table tbody tr.is-highlighted {
+          animation-name: ledgerRowPulseDark;
+        }
+
+        @keyframes ledgerRowPulseDark {
+          0%, 100% {
+            background-color: rgba(176, 32, 80, 0.16);
+          }
+          50% {
+            background-color: rgba(217, 76, 122, 0.34);
+          }
         }
 
         .product-cell {

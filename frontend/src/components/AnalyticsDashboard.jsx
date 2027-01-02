@@ -1,4 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+
+const toLocalDateValue = (timestamp) => {
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return '';
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
 
 const formatGHS = (value) => {
   const num = parseFloat(value);
@@ -14,11 +23,27 @@ const formatGHS = (value) => {
  * Displays flexible sales reporting with summary, warehouse breakdown,
  * invoice timeline, monthly output leader, and printable executive PDF summary.
  */
-const AnalyticsDashboard = () => {
+const AnalyticsDashboard = ({
+  focusTarget = null,
+  onClearFocusTarget,
+  onTargetFallback
+}) => {
   const [report, setReport] = useState(null);
   const [bestProduct, setBestProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [highlightedTxId, setHighlightedTxId] = useState(null);
+
+  const timelineContainerRef = useRef(null);
+  const pendingTargetRef = useRef(null);
+  const lastHandledNonceRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
 
   // Query States
   const [queryType, setQueryType] = useState('day');
@@ -111,14 +136,80 @@ const AnalyticsDashboard = () => {
   };
 
   useEffect(() => {
+    const initialDate = focusTarget?.timestamp ? toLocalDateValue(focusTarget.timestamp) : '';
+    if (focusTarget?.transactionId && initialDate) {
+      lastHandledNonceRef.current = focusTarget.nonce;
+      pendingTargetRef.current = { ...focusTarget, dateKey: initialDate };
+    }
+
     const loadInitial = async () => {
       await Promise.all([
-        fetchSalesReport(),
+        initialDate ? fetchSalesReport('day', initialDate) : fetchSalesReport(),
         fetchBestProduct()
       ]);
     };
     loadInitial();
   }, []);
+
+  // Deep-link to a specific sale invoice when already mounted
+  useEffect(() => {
+    if (!focusTarget || !focusTarget.transactionId) return;
+    if (lastHandledNonceRef.current === focusTarget.nonce) return;
+
+    const dateKey = focusTarget.timestamp ? toLocalDateValue(focusTarget.timestamp) : '';
+    if (!dateKey) {
+      lastHandledNonceRef.current = focusTarget.nonce;
+      if (onTargetFallback) onTargetFallback(focusTarget);
+      if (onClearFocusTarget) onClearFocusTarget();
+      return;
+    }
+
+    lastHandledNonceRef.current = focusTarget.nonce;
+    pendingTargetRef.current = { ...focusTarget, dateKey };
+
+    if (
+      !report ||
+      report.queryType !== 'day' ||
+      report.queryValue !== dateKey
+    ) {
+      fetchSalesReport('day', dateKey);
+    }
+  }, [focusTarget, report, onClearFocusTarget, onTargetFallback]);
+
+  // Scroll & highlight the targeted sale invoice once loaded
+  useEffect(() => {
+    const pending = pendingTargetRef.current;
+    if (!pending || loading || !report) return;
+    if (report.queryType !== 'day' || report.queryValue !== pending.dateKey) return;
+
+    pendingTargetRef.current = null;
+    const targetId = Number(pending.transactionId);
+    const found =
+      Array.isArray(report.transactions) &&
+      report.transactions.some((tx) => Number(tx.id) === targetId);
+
+    if (!found) {
+      if (onTargetFallback) onTargetFallback(pending);
+      if (onClearFocusTarget) onClearFocusTarget();
+      return;
+    }
+
+    setHighlightedTxId(targetId);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setHighlightedTxId(null), 4000);
+
+    requestAnimationFrame(() => {
+      const container = timelineContainerRef.current;
+      if (container) {
+        const item = container.querySelector(`[data-sale-tx-id="${targetId}"]`);
+        if (item) {
+          item.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    });
+
+    if (onClearFocusTarget) onClearFocusTarget();
+  }, [loading, report, onClearFocusTarget, onTargetFallback]);
 
   const handleQuerySubmit = (e) => {
     e.preventDefault();
@@ -522,9 +613,13 @@ const AnalyticsDashboard = () => {
             {report.transactions.length === 0 ? (
               <div className="no-data-sub">No sales invoices logged for this period.</div>
             ) : (
-              <div className="timeline-container">
+              <div className="timeline-container" ref={timelineContainerRef}>
                 {report.transactions.map((tx) => (
-                  <div key={tx.id} className="timeline-item">
+                  <div
+                    key={tx.id}
+                    data-sale-tx-id={tx.id}
+                    className={`timeline-item ${Number(highlightedTxId) === Number(tx.id) ? 'is-highlighted' : ''}`}
+                  >
                     <div className="timeline-marker" aria-hidden="true"></div>
                     <div className="timeline-content">
                       <div className="timeline-header">
@@ -1088,6 +1183,36 @@ const AnalyticsDashboard = () => {
 
         :global(.dark-theme) .discount-tag {
           color: #f48cb0;
+        }
+
+        .timeline-item.is-highlighted .timeline-content {
+          border-color: var(--rpk-berry, #b02050);
+          background-color: #fdf2f6;
+          animation: saleItemPulse 1.2s ease-in-out 3;
+        }
+
+        :global(.dark-theme) .timeline-item.is-highlighted .timeline-content {
+          border-color: #f48cb0;
+          background-color: rgba(176, 32, 80, 0.22);
+          animation-name: saleItemPulseDark;
+        }
+
+        @keyframes saleItemPulse {
+          0%, 100% {
+            box-shadow: 0 0 0 2px rgba(176, 32, 80, 0.14);
+          }
+          50% {
+            box-shadow: 0 0 0 6px rgba(176, 32, 80, 0.28);
+          }
+        }
+
+        @keyframes saleItemPulseDark {
+          0%, 100% {
+            box-shadow: 0 0 0 2px rgba(244, 140, 176, 0.2);
+          }
+          50% {
+            box-shadow: 0 0 0 6px rgba(244, 140, 176, 0.36);
+          }
         }
 
         /* Monthly Output Leader Banner */

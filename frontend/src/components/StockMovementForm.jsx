@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 const formatCount = (val) => {
   const num = Number(val);
@@ -11,7 +11,12 @@ const formatCount = (val) => {
  * Left: Searchable, filterable click-to-select hardware catalog cards.
  * Right: Sticky action card with IN/OUT safety toggle, steppers, and live before -> after stock preview.
  */
-const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
+const StockMovementForm = ({
+  onTransactionComplete,
+  preselectedProductId,
+  focusTarget,
+  onClearFocusTarget
+}) => {
   const [formData, setFormData] = useState({
     productId: '',
     warehouseId: '',
@@ -26,6 +31,21 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
   const [message, setMessage] = useState({ text: '', type: '' });
   const [currentStock, setCurrentStock] = useState(null);
   const [fetchingStock, setFetchingStock] = useState(false);
+  const [highlightedProductId, setHighlightedProductId] = useState(null);
+
+  const catalogBodyRef = useRef(null);
+  const actionCardRef = useRef(null);
+  const qtyInputRef = useRef(null);
+  const lastHandledNonceRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+  const focusTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   // Catalog search & stock status filters
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -53,16 +73,20 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
           setWarehouses(wares);
 
           if (prods.length > 0 || wares.length > 0) {
+            const targetProdId = focusTarget?.productId || preselectedProductId;
             const hasPreselected =
-              preselectedProductId && prods.some((p) => Number(p.id) === Number(preselectedProductId));
-            const initialId = hasPreselected ? preselectedProductId : (prods[0]?.id ?? '');
-            const initialWarehouseId = wares[0]?.id ?? '';
+              targetProdId && prods.some((p) => Number(p.id) === Number(targetProdId));
+            const initialId = hasPreselected ? Number(targetProdId) : (prods[0]?.id ?? '');
+            const initialWarehouseId =
+              focusTarget?.warehouseId && wares.some((w) => Number(w.id) === Number(focusTarget.warehouseId))
+                ? Number(focusTarget.warehouseId)
+                : (wares[0]?.id ?? '');
 
             setFormData((prev) => ({
               ...prev,
               productId: initialId,
               warehouseId: initialWarehouseId,
-              type: hasPreselected ? 'IN' : prev.type
+              type: focusTarget?.mode || (hasPreselected ? 'IN' : prev.type)
             }));
 
             const initialProd = prods.find((p) => Number(p.id) === Number(initialId));
@@ -78,7 +102,117 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
       }
     };
     fetchData();
-  }, [preselectedProductId]);
+  }, []);
+
+  // Deep-link focus handler (from notifications / low-stock banner)
+  useEffect(() => {
+    if (!focusTarget || !focusTarget.productId || initialLoading || products.length === 0) return;
+    if (lastHandledNonceRef.current === focusTarget.nonce) return;
+
+    const activeNonce = focusTarget.nonce;
+    lastHandledNonceRef.current = activeNonce;
+
+    const prod = products.find((p) => Number(p.id) === Number(focusTarget.productId));
+    if (!prod) {
+      setMessage({
+        text: 'That item could not be found in the active catalog.',
+        type: 'error'
+      });
+      if (onClearFocusTarget) onClearFocusTarget();
+      return;
+    }
+
+    // Clear filters so the targeted product card is guaranteed visible
+    setCatalogSearch('');
+    setStockFilter('all');
+    setMessage({ text: '', type: '' });
+    setNumBoxes(1);
+    setInputUnit(prod.sku === 'BX' ? 'BX' : 'PCS');
+
+    const desiredMode = focusTarget.mode === 'OUT' ? 'OUT' : 'IN';
+
+    const applyTarget = (resolvedWarehouseId) => {
+      if (lastHandledNonceRef.current !== activeNonce) return;
+
+      setFormData((prev) => ({
+        ...prev,
+        productId: prod.id,
+        warehouseId: resolvedWarehouseId || prev.warehouseId || warehouses[0]?.id || '',
+        type: desiredMode,
+        quantity: 1
+      }));
+
+      setHighlightedProductId(prod.id);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => {
+        setHighlightedProductId(null);
+      }, 3600);
+
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = setTimeout(() => {
+        const container = catalogBodyRef.current;
+        if (container) {
+          const card = container.querySelector(`[data-product-id="${prod.id}"]`);
+          if (card) {
+            const containerRect = container.getBoundingClientRect();
+            const cardRect = card.getBoundingClientRect();
+            const top =
+              container.scrollTop +
+              (cardRect.top - containerRect.top) -
+              container.clientHeight / 2 +
+              cardRect.height / 2;
+            container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+          }
+        }
+
+        if (window.innerWidth <= 1120 && actionCardRef.current) {
+          actionCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        if (qtyInputRef.current) {
+          qtyInputRef.current.focus({ preventScroll: true });
+          if (typeof qtyInputRef.current.select === 'function') {
+            qtyInputRef.current.select();
+          }
+        }
+      }, 90);
+
+      if (onClearFocusTarget) onClearFocusTarget();
+    };
+
+    const explicitWh =
+      focusTarget.warehouseId &&
+      warehouses.find((w) => Number(w.id) === Number(focusTarget.warehouseId));
+
+    if (explicitWh) {
+      applyTarget(explicitWh.id);
+      return;
+    }
+
+    // For low-stock replenishment alerts, auto-select the warehouse with the lowest stock
+    const resolveLowestStockWarehouse = async () => {
+      try {
+        const res = await fetch(`/api/products/${prod.id}/inventory`);
+        if (res.ok) {
+          const invRows = await res.json();
+          if (Array.isArray(invRows) && invRows.length > 0) {
+            const sorted = [...invRows].sort(
+              (a, b) => Number(a.quantity) - Number(b.quantity)
+            );
+            applyTarget(sorted[0].warehouse_id);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('Error selecting lowest-stock warehouse:', err);
+      }
+      applyTarget(warehouses[0]?.id ?? '');
+    };
+
+    resolveLowestStockWarehouse();
+  }, [focusTarget, initialLoading, products, warehouses, onClearFocusTarget]);
 
   // Fetch exact target warehouse stock when product or warehouse changes
   useEffect(() => {
@@ -433,7 +567,7 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
             </div>
           </div>
 
-          <div className="catalog-body">
+          <div className="catalog-body" ref={catalogBodyRef}>
             {initialLoading ? (
               <div className="catalog-grid">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -489,8 +623,9 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
                     <button
                       key={product.id}
                       type="button"
+                      data-product-id={product.id}
                       aria-pressed={isSelected}
-                      className={`rpk-btn-plain asset-card ${isSelected ? 'is-selected' : ''}`}
+                      className={`rpk-btn-plain asset-card ${isSelected ? 'is-selected' : ''} ${Number(highlightedProductId) === Number(product.id) ? 'is-highlighted' : ''}`}
                       onClick={() => selectProduct(product)}
                     >
                       <div className="asset-card-top">
@@ -519,6 +654,7 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
 
         {/* RIGHT COLUMN: Sticky Movement Action Card */}
         <aside
+          ref={actionCardRef}
           className={`mv-action-card ${isInbound ? 'mode-in' : 'mode-out'}`}
           aria-label="Stock movement entry"
         >
@@ -624,6 +760,7 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
                       </button>
                       <input
                         id="mv-boxes"
+                        ref={qtyInputRef}
                         type="number"
                         min="1"
                         value={numBoxes}
@@ -709,6 +846,7 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
                   </button>
                   <input
                     id="mv-qty"
+                    ref={qtyInputRef}
                     type="number"
                     name="quantity"
                     min="1"
@@ -1139,6 +1277,19 @@ const StockMovementForm = ({ onTransactionComplete, preselectedProductId }) => {
           border-color: #d94c7a;
           background: rgba(176, 32, 80, 0.16);
           box-shadow: 0 0 0 3px rgba(217, 76, 122, 0.18);
+        }
+
+        .asset-card.is-highlighted {
+          animation: mvCardPulse 1.15s ease-in-out 3;
+        }
+
+        @keyframes mvCardPulse {
+          0%, 100% {
+            box-shadow: 0 0 0 3px rgba(88, 24, 96, 0.16);
+          }
+          50% {
+            box-shadow: 0 0 0 7px rgba(176, 32, 80, 0.28);
+          }
         }
 
         .asset-card-top {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 
 const formatGHS = (value) => {
   const num = parseFloat(value);
@@ -15,7 +15,12 @@ const formatGHS = (value) => {
  * Right: Streamlined checkout controls, quantity steppers, and live receipt summary.
  * Preserves full offline queueing and competitor-sourced sale workflows.
  */
-const SalesForm = ({ onTransactionComplete }) => {
+const SalesForm = ({
+  onTransactionComplete,
+  focusTarget,
+  onClearFocusTarget,
+  onTargetMissing
+}) => {
   const [formData, setFormData] = useState({
     productId: '',
     productName: '',
@@ -43,6 +48,22 @@ const SalesForm = ({ onTransactionComplete }) => {
   const [competitorCostPrice, setCompetitorCostPrice] = useState('');
   const [competitorSellingPrice, setCompetitorSellingPrice] = useState('');
   const [discountAmount, setDiscountAmount] = useState('');
+  const [highlightedProductId, setHighlightedProductId] = useState(null);
+  const [loadedShopId, setLoadedShopId] = useState(null);
+
+  const catalogBodyRef = useRef(null);
+  const qtyInputRef = useRef(null);
+  const pendingFocusRef = useRef(null);
+  const lastHandledNonceRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+  const focusTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   // Fetch initial shops
   useEffect(() => {
@@ -76,6 +97,7 @@ const SalesForm = ({ onTransactionComplete }) => {
           if (res.ok) {
             const data = await res.json();
             setProducts(data);
+            setLoadedShopId(Number(formData.warehouseId));
             if (data.length > 0) {
               setFormData((prev) => {
                 const stillExists = data.find((p) => p.id === prev.productId);
@@ -87,12 +109,14 @@ const SalesForm = ({ onTransactionComplete }) => {
             }
           } else {
             setProducts([]);
+            setLoadedShopId(Number(formData.warehouseId));
             setFormData((prev) => ({ ...prev, productId: '' }));
             setCurrentStock(0);
           }
         } catch (err) {
           console.error('Error fetching shop inventory:', err);
           setProducts([]);
+          setLoadedShopId(Number(formData.warehouseId));
           setFormData((prev) => ({ ...prev, productId: '' }));
           setCurrentStock(0);
         } finally {
@@ -121,6 +145,75 @@ const SalesForm = ({ onTransactionComplete }) => {
       }
     }
   }, [formData.productId, products, isCompetitorSourced]);
+
+  // Accept deep-link target from notifications (e.g., Sales-only user clicking a sale alert)
+  useEffect(() => {
+    if (!focusTarget || !focusTarget.productId || shopsLoading) return;
+    if (lastHandledNonceRef.current === focusTarget.nonce) return;
+
+    lastHandledNonceRef.current = focusTarget.nonce;
+    pendingFocusRef.current = focusTarget;
+
+    setIsCompetitorSourced(false);
+    setCatalogSearch('');
+    setMessage({ text: '', type: '' });
+
+    const matchingShop =
+      focusTarget.warehouseId &&
+      shops.find((s) => Number(s.id) === Number(focusTarget.warehouseId));
+
+    if (matchingShop && Number(formData.warehouseId) !== Number(matchingShop.id)) {
+      setFormData((prev) => ({ ...prev, warehouseId: matchingShop.id, quantity: 1 }));
+    } else if (!matchingShop && focusTarget.warehouseId) {
+      pendingFocusRef.current = null;
+      if (onTargetMissing) onTargetMissing(focusTarget);
+      if (onClearFocusTarget) onClearFocusTarget();
+    }
+  }, [focusTarget, shopsLoading, shops, formData.warehouseId, onClearFocusTarget, onTargetMissing]);
+
+  // Apply pending product selection once the target shop's inventory has finished loading
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending || fetchingStock || isCompetitorSourced) return;
+    if (pending.warehouseId && Number(loadedShopId) !== Number(pending.warehouseId)) return;
+
+    pendingFocusRef.current = null;
+    const prod = products.find((p) => Number(p.id) === Number(pending.productId));
+
+    if (prod) {
+      setFormData((prev) => ({ ...prev, productId: prod.id, quantity: 1 }));
+      setCurrentStock(prod.quantity);
+      setInputUnit(prod.sku === 'BX' ? 'BX' : 'PCS');
+      setHighlightedProductId(prod.id);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => setHighlightedProductId(null), 3600);
+
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = setTimeout(() => {
+        const container = catalogBodyRef.current;
+        if (container) {
+          const card = container.querySelector(`[data-sales-product-id="${prod.id}"]`);
+          if (card) {
+            const containerRect = container.getBoundingClientRect();
+            const cardRect = card.getBoundingClientRect();
+            const top =
+              container.scrollTop +
+              (cardRect.top - containerRect.top) -
+              container.clientHeight / 2 +
+              cardRect.height / 2;
+            container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+          }
+        }
+        if (qtyInputRef.current) {
+          qtyInputRef.current.focus({ preventScroll: true });
+        }
+      }, 90);
+    } else if (onTargetMissing) {
+      onTargetMissing(pending);
+    }
+
+    if (onClearFocusTarget) onClearFocusTarget();
+  }, [fetchingStock, isCompetitorSourced, loadedShopId, products, onClearFocusTarget, onTargetMissing]);
 
   const filteredProducts = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -437,7 +530,7 @@ const SalesForm = ({ onTransactionComplete }) => {
                 </div>
               </div>
 
-              <div className="catalog-body">
+              <div className="catalog-body" ref={catalogBodyRef}>
                 {fetchingStock ? (
                   <div className="catalog-grid">
                     {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -503,8 +596,9 @@ const SalesForm = ({ onTransactionComplete }) => {
                         <button
                           key={product.id}
                           type="button"
+                          data-sales-product-id={product.id}
                           aria-pressed={isSelected}
-                          className={`rpk-btn-plain product-card ${isSelected ? 'is-selected' : ''}`}
+                          className={`rpk-btn-plain product-card ${isSelected ? 'is-selected' : ''} ${Number(highlightedProductId) === Number(product.id) ? 'is-highlighted' : ''}`}
                           onClick={() => selectProduct(product)}
                         >
                           <div className="product-card-top">
@@ -780,6 +874,7 @@ const SalesForm = ({ onTransactionComplete }) => {
                   </button>
                   <input
                     id="sale-qty"
+                    ref={qtyInputRef}
                     type="number"
                     name="quantity"
                     min="1"
@@ -1234,6 +1329,19 @@ const SalesForm = ({ onTransactionComplete }) => {
 
         :global(.dark-theme) .selected-check {
           background: var(--rpk-berry, #b02050);
+        }
+
+        .product-card.is-highlighted {
+          animation: posCardPulse 1.15s ease-in-out 3;
+        }
+
+        @keyframes posCardPulse {
+          0%, 100% {
+            box-shadow: 0 0 0 3px rgba(88, 24, 96, 0.16);
+          }
+          50% {
+            box-shadow: 0 0 0 7px rgba(176, 32, 80, 0.28);
+          }
         }
 
         .product-card-name {
