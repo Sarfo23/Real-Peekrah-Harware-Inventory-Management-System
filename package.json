@@ -1,6 +1,6 @@
 {
   "name": "hims-monorepo",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "private": true,
   "scripts": {
     "install-backend": "npm install --prefix backend",

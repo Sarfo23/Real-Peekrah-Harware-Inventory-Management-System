@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hims-cache-v11';
+const CACHE_NAME = 'hims-cache-v12';
 
 // Install event - caching basic shell
 self.addEventListener('install', event => {

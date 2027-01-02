@@ -222,7 +222,9 @@ const Login = ({ onLoginSuccess }) => {
                 <span className="status-dot" aria-hidden="true"></span>
                 <span>Secured Staff Gateway</span>
               </div>
-              <span className="system-version">HIMS &bull; v2.0</span>
+              <span className="system-version">
+                HIMS &bull; v{(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0.0').replace(/\.0$/, '')}
+              </span>
             </footer>
           </div>
         </aside>
