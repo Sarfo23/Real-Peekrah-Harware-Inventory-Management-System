@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import logo from '../assets/Logo.png';
 import SeasonalGreeting from './SeasonalGreeting';
+import BrandBackdrop from './BrandBackdrop';
 import { getSeasonalGreeting } from '../utils/seasonalGreetings';
 
 /**
@@ -229,6 +230,7 @@ const Login = ({ onLoginSuccess }) => {
         {/* Right Sign-In Surface */}
         <main className="form-panel">
           <div className="form-panel-top-accent" aria-hidden="true"></div>
+          <BrandBackdrop variant="login-form" />
 
           <div className="form-container-outer">
             <section
@@ -716,13 +718,16 @@ const Login = ({ onLoginSuccess }) => {
         .form-panel {
           position: relative;
           min-width: 0;
-          background-color: var(--rpk-surface);
+          overflow: hidden;
+          background-color: #faf8fc;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
         }
 
         .form-panel-top-accent {
+          position: relative;
+          z-index: 1;
           height: 3px;
           width: 100%;
           background: linear-gradient(
@@ -734,6 +739,8 @@ const Login = ({ onLoginSuccess }) => {
         }
 
         .form-container-outer {
+          position: relative;
+          z-index: 1;
           flex: 1;
           min-width: 0;
           display: flex;
@@ -1045,6 +1052,8 @@ const Login = ({ onLoginSuccess }) => {
         }
 
         .form-footer {
+          position: relative;
+          z-index: 1;
           padding: 18px 36px 24px;
           display: flex;
           align-items: center;

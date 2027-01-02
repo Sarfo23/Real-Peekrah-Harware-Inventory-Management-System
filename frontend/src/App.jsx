@@ -16,6 +16,7 @@ import Login from './components/Login';
 import UserAdmin from './components/UserAdmin';
 import ResetDefaultAdminForm from './components/ResetDefaultAdminForm';
 import SeasonalGreeting from './components/SeasonalGreeting';
+import BrandBackdrop from './components/BrandBackdrop';
 import {
   getSeasonalGreeting,
   isSeasonalGreetingDismissed,
@@ -913,6 +914,8 @@ function App() {
 
   return (
     <div className={`hardware-hims-app rpk-app-shell ${darkMode ? 'dark-theme' : ''}`}>
+      <BrandBackdrop variant="workspace" darkMode={darkMode} />
+
       {/* Toast Notification Banner */}
       {toast && (
         <div className={`global-toast-notification ${toast.type}`} role="status">
@@ -1689,11 +1692,11 @@ function App() {
           --hw-steel: #475569;
           --hw-charcoal: #0f172a;
           --hw-slate-dark: #0f172a;
-          --hw-bg: #f6f5f8;
+          --hw-bg: #f5f2f7;
           --hw-panel-bg: #ffffff;
           --hw-border: #e4e1ea;
           --hw-radius: 12px;
-          --hw-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(33, 7, 38, 0.06);
+          --hw-shadow: 0 1px 2px rgba(33, 7, 38, 0.05), 0 8px 22px -8px rgba(33, 7, 38, 0.1);
           --hw-green: #059669;
           --hw-red: #dc2626;
           --hw-blue: #0284c7;
@@ -1710,14 +1713,14 @@ function App() {
 
           --hw-orange: #b02050;
           --hw-orange-hover: #cb2e62;
-          --hw-bg: #0f0d14;
+          --hw-bg: #0d0914;
           --hw-panel-bg: #18141f;
           --hw-border: #2c2438;
           --hw-slate-dark: #f1eff5;
           --hw-bg-light: #120f19;
           --hw-charcoal: #f8f7fa;
           --hw-steel: #a79db8;
-          --hw-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+          --hw-shadow: 0 4px 18px rgba(0, 0, 0, 0.42);
           --hw-dark-bg: #16041a;
         }
 
@@ -1733,6 +1736,8 @@ function App() {
 
         /* ================= Full-Width Shell + Dropdown Nav Menu ================= */
         .rpk-app-shell {
+          position: relative;
+          isolation: isolate;
           display: flex;
           flex-direction: column;
           min-height: 100vh;
@@ -2000,6 +2005,8 @@ function App() {
 
         /* ================= Main Area & Topbar ================= */
         .rpk-main-area {
+          position: relative;
+          z-index: 1;
           flex: 1;
           min-width: 0;
           display: flex;
@@ -2014,10 +2021,10 @@ function App() {
           z-index: 30;
           height: 68px;
           padding: 0 28px;
-          background-color: rgba(255, 255, 255, 0.92);
-          backdrop-filter: blur(10px);
-          -webkit-backdrop-filter: blur(10px);
-          border-bottom: 1px solid var(--hw-border);
+          background-color: rgba(255, 255, 255, 0.84);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+          border-bottom: 1px solid rgba(88, 24, 96, 0.1);
           display: flex;
           align-items: center;
           justify-content: space-between;
@@ -2025,7 +2032,8 @@ function App() {
         }
 
         .hardware-hims-app.dark-theme .rpk-topbar {
-          background-color: rgba(24, 20, 31, 0.92);
+          background-color: rgba(20, 15, 28, 0.82);
+          border-bottom-color: rgba(255, 255, 255, 0.08);
         }
 
         .rpk-topbar-left {
@@ -3025,8 +3033,15 @@ function App() {
           text-align: center;
           font-size: 12px;
           color: var(--hw-steel);
-          border-top: 1px solid var(--hw-border);
-          background-color: var(--hw-panel-bg);
+          border-top: 1px solid rgba(88, 24, 96, 0.09);
+          background-color: rgba(255, 255, 255, 0.72);
+          backdrop-filter: blur(10px);
+          -webkit-backdrop-filter: blur(10px);
+        }
+
+        .hardware-hims-app.dark-theme .hardware-footer {
+          border-top-color: rgba(255, 255, 255, 0.08);
+          background-color: rgba(20, 15, 28, 0.72);
         }
 
         .hardware-footer p {
@@ -3186,6 +3201,12 @@ function App() {
 
         /* Ensure clean print output when exporting executive PDF report */
         @media print {
+          html, body,
+          .rpk-app-shell {
+            background: #ffffff !important;
+          }
+
+          .rpk-ambient-bg,
           .rpk-nav-dropdown,
           .rpk-topbar,
           .rpk-banners,
